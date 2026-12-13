@@ -1,0 +1,5 @@
+#!/bin/sh
+# Roda o mr-transcribe direto do checkout, sem instalar (só biblioteca padrão).
+# Pode ser ligado por symlink em ~/.local/bin.
+here=$(dirname "$(readlink -f "$0")")
+PYTHONPATH="$here/..${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m mr_postprocess "$@"
