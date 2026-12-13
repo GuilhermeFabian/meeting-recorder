@@ -21,6 +21,22 @@ jobs:
       - name: Byte-compile all modules
         run: python3 -m compileall -q meeting_recorder
 
+  postprocess:
+    name: Tests (mr-postprocess)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Stdlib only; the end-to-end tests need ffmpeg to build a test video.
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Run tests
+        run: python3 postprocess/tests/run_tests.py
+
+      - name: Byte-compile
+        run: python3 -m compileall -q postprocess/mr_postprocess
+
   package:
     name: Build .deb
     runs-on: ubuntu-latest

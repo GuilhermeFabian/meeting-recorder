@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mr-postprocess"
+version = "0.1.0"
+description = "Pós-processamento das gravações do MeetingRecorder: transcrição Deepgram."
+requires-python = ">=3.10"
+license = { text = "MIT" }
+# Só biblioteca padrão. Precisa de ffmpeg/ffprobe no PATH; notify-send é opcional.
+dependencies = []
+
+[project.scripts]
+mr-transcribe = "mr_postprocess.transcribe:main"
+
+[tool.setuptools]
+packages = ["mr_postprocess"]
