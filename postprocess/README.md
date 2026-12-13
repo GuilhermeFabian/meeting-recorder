@@ -84,6 +84,7 @@ Sem instalar nada, pelo wrapper do checkout:
 
 ```sh
 ln -s "$PWD/postprocess/bin/mr-transcribe" ~/.local/bin/mr-transcribe
+ln -s "$PWD/postprocess/bin/mr-view" ~/.local/bin/mr-view
 ```
 
 No `~/.config/meeting-recorder/config.json`, com o hook da IND-1216. O
@@ -193,6 +194,39 @@ Pendências conhecidas:
 
 Desfazer: apagar a pasta `frames/<nome>`; o vídeo nunca é alterado.
 
+## `mr-view`: imagens por evento com a transcrição
+
+```sh
+mr-view ~/Videos/MeetingRecorder/frames/Chrome_2026-12-08_11-02-36
+mr-view ~/Videos/MeetingRecorder/Chrome_2026-12-08_11-02-36.mkv   # mesmo efeito
+```
+
+Lê o `index.json` da pasta de imagens (saída do extrator) e o `.json` do
+Deepgram da mesma gravação, grava `visualizador.html` na pasta das imagens e o
+abre no navegador (`--nao-abrir` só grava). A página é estática, com os dados
+embutidos: abre direto do disco, sem servidor e sem rede. Imagens e vídeo vão
+por caminho relativo; depois de mover a pasta da gravação inteira, a página
+continua funcionando. Para refazer depois de uma transcrição nova, rode de novo.
+
+Arquivos procurados (o nome da pasta é o nome da gravação), no padrão do
+MeetingRecorder: `NOME.json` e `NOME.mkv` na pasta das imagens ou duas pastas
+acima (`--transcricao` e `--video` mudam isso). Sem transcrição, a página
+mostra só as imagens; sem vídeo, o botão Vídeo avisa.
+
+Na página:
+
+- `→`/`←` próximo/anterior evento, `Home`/`End`; a linha do tempo embaixo leva
+  ao evento mais próximo do clique; `#e=N` no endereço abre no evento N.
+- `Espaço` alterna as imagens de antes e de depois da mudança (`A`/`D`); a
+  região alterada fica com borda vermelha (`R` liga/desliga).
+- Painel da fala: em amarelo, o que se disse com esta tela à vista (do evento
+  até o próximo); em cinza, o trecho desde o evento anterior. Clique numa frase
+  leva à imagem em que ela foi dita.
+- `/` busca (sem diferenciar acento nem maiúscula), `Enter`/`Shift+Enter`
+  percorrem as ocorrências e vão às imagens.
+- `V` abre o vídeo 2 s antes do evento; se o navegador não tocar o arquivo, a
+  janela mostra o comando `mpv --start=...` para abrir num player.
+
 ## Testes
 
 ```sh
@@ -203,3 +237,5 @@ Sem rede e sem chave: um servidor local faz o papel do Deepgram e os vídeos de
 teste são gerados pelo ffmpeg. O do `mr-extract` é uma tela sintética de 40 s
 com câmera, hover, diálogo, rolagem de 80 px, controle flutuante e troca de
 página; o modo `--prototipo` é comparado com uma cópia literal do protótipo.
+Os testes do `mr-view` usam uma gravação sintética (as reais são reuniões com
+clientes e não entram no repositório).
