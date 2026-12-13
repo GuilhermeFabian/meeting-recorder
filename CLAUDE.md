@@ -89,6 +89,7 @@ Wayland caveats: `Gtk.Window.move()` is a no-op (the compositor places the contr
 | `recording_widget.py` | Floating top-right GTK3 pill: blinking dot, timer, pause/resume/stop |
 | `settings_gui.py` | GTK3 settings window (`settings` subcommand); edits user config |
 | `controller.py` | State machine IDLE→PROMPTING→RECORDING→IDLE; owns the widget + elapsed timer |
+| `hooks.py` | `post_record_command`: `{path}` substitution (pure) + detached start, exit status logged from a thread |
 | `utils.py` | paths, filenames, logging |
 
 `tests/` — zero-dep runner: `python3 tests/run_tests.py` (no pytest needed). Pure functions

@@ -1,0 +1,150 @@
+diff --git a/meeting_recorder/config.py b/meeting_recorder/config.py
+index 9e7ae2a..1d2ffc2 100644
+--- a/meeting_recorder/config.py
++++ b/meeting_recorder/config.py
+@@ -57,6 +57,8 @@ class Config:
+     poll_interval_seconds: float
+     min_recording_seconds: float
+     allowlist: list[AllowEntry] = field(default_factory=list)
++    # argv run after each saved recording; "{path}" -> the final file. Empty = off.
++    post_record_command: list[str] = field(default_factory=list)
+ 
+     @classmethod
+     def from_dict(cls, data: dict[str, Any]) -> "Config":
+@@ -87,9 +89,25 @@ class Config:
+             poll_interval_seconds=float(data["poll_interval_seconds"]),
+             min_recording_seconds=float(data["min_recording_seconds"]),
+             allowlist=allow,
++            post_record_command=_parse_command(data.get("post_record_command")),
+         )
+ 
+ 
++def _parse_command(value: Any) -> list[str]:
++    """`post_record_command` must be an argv list; anything else turns it off.
++
++    A list (not a shell string) so the recording path never goes through a
++    shell: file names come from app names and are not ours to quote.
++    """
++    if not value:
++        return []
++    if isinstance(value, list) and all(isinstance(a, str) for a in value):
++        return list(value)
++    LOG.warning("Ignoring post_record_command: expected a list of strings, "
++                "got %r", value)
++    return []
++
++
+ def _load_defaults() -> dict[str, Any]:
+     with _DEFAULTS_FILE.open(encoding="utf-8") as fh:
+         return json.load(fh)
+diff --git a/meeting_recorder/controller.py b/meeting_recorder/controller.py
+index e6beba8..d7f2c76 100644
+--- a/meeting_recorder/controller.py
++++ b/meeting_recorder/controller.py
+@@ -21,6 +21,7 @@ from __future__ import annotations
+ import enum
+ 
+ from .config import Config
++from .hooks import run_post_record_command
+ from .notifier import Notifier
+ from .recorder import Recorder
+ from .utils import LOG, build_output_path, open_folder
+@@ -240,6 +241,12 @@ class Controller:
+         if self._run_done:
+             return
+         self._run_done = True
++        if path is not None and self.cfg.post_record_command:
++            # Detached; a failing hook only logs and never touches the file.
++            try:
++                run_post_record_command(self.cfg.post_record_command, path)
++            except Exception:  # pragma: no cover - the hook itself never raises
++                LOG.warning("post_record_command failed", exc_info=True)
+         if self.on_finished:
+             self.on_finished(path)
+ 
+diff --git a/meeting_recorder/default_config.json b/meeting_recorder/default_config.json
+index 7b33a03..7c047ad 100644
+--- a/meeting_recorder/default_config.json
++++ b/meeting_recorder/default_config.json
+@@ -22,6 +22,7 @@
+   "stop_debounce_seconds": 3.0,
+   "poll_interval_seconds": 1.0,
+   "min_recording_seconds": 3.0,
++  "post_record_command": [],
+   "allowlist": [
+     {"match": "zoom", "app": "Zoom"},
+     {"match": "teams", "app": "Teams"},
+diff --git a/meeting_recorder/hooks.py b/meeting_recorder/hooks.py
+new file mode 100644
+index 0000000..13c0d72
+--- /dev/null
++++ b/meeting_recorder/hooks.py
+@@ -0,0 +1,68 @@
++"""Post-recording hook: run a user command on each saved recording.
++
++Configured by `post_record_command` (an argv list). Every "{path}" inside an
++argument is replaced by the final recording's absolute path, e.g.
++
++    "post_record_command": ["mr-postprocess", "{path}"]
++
++The command is started detached (own session, stdin closed) and is never
++waited on from the GLib loop: a background thread reaps it and logs the exit
++status. Whatever happens to the command, the recording is already saved —
++failures are only logged.
++"""
++
++from __future__ import annotations
++
++import subprocess
++import threading
++from pathlib import Path
++from typing import Sequence
++
++from .utils import LOG
++
++PLACEHOLDER = "{path}"
++
++
++def build_command(template: Sequence[str], path: Path) -> list[str]:
++    """Substitute "{path}" in every argument (pure; also inside larger args)."""
++    target = str(Path(path).resolve())
++    return [arg.replace(PLACEHOLDER, target) for arg in template]
++
++
++def run_post_record_command(template: Sequence[str], path: Path):
++    """Start the hook for `path` without blocking. Returns the Popen, or None.
++
++    Never raises: a missing binary, a bad template or a crash in the command
++    must not take the recorder down with it.
++    """
++    if not template or path is None:
++        return None
++    try:
++        argv = build_command(template, path)
++        proc = subprocess.Popen(
++            argv,
++            stdin=subprocess.DEVNULL,
++            start_new_session=True,  # survives a Ctrl+C / `record` exiting
++            close_fds=True,
++        )
++    except Exception as exc:  # noqa: BLE001 - any failure is only logged
++        LOG.warning("post_record_command could not start (%s): %s",
++                    template[0] if template else "?", exc)
++        return None
++    LOG.info("post_record_command started (pid %d) for %s", proc.pid, path)
++    threading.Thread(target=_reap, args=(proc, argv[0]),
++                     name="post-record-hook", daemon=True).start()
++    return proc
++
++
++def _reap(proc: subprocess.Popen, name: str) -> None:
++    try:
++        code = proc.wait()
++    except Exception:  # noqa: BLE001
++        LOG.debug("post_record_command wait failed", exc_info=True)
++        return
++    if code == 0:
++        LOG.info("post_record_command finished (pid %d)", proc.pid)
++    else:
++        LOG.warning("post_record_command %s exited with status %d (pid %d)",
++                    name, code, proc.pid)

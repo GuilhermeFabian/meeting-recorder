@@ -21,6 +21,7 @@ from __future__ import annotations
 import enum
 
 from .config import Config
+from .hooks import run_post_record_command
 from .notifier import Notifier
 from .recorder import Recorder
 from .utils import LOG, build_output_path, open_folder
@@ -240,6 +241,12 @@ class Controller:
         if self._run_done:
             return
         self._run_done = True
+        if path is not None and self.cfg.post_record_command:
+            # Detached; a failing hook only logs and never touches the file.
+            try:
+                run_post_record_command(self.cfg.post_record_command, path)
+            except Exception:  # pragma: no cover - the hook itself never raises
+                LOG.warning("post_record_command failed", exc_info=True)
         if self.on_finished:
             self.on_finished(path)
 

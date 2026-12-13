@@ -57,6 +57,8 @@ class Config:
     poll_interval_seconds: float
     min_recording_seconds: float
     allowlist: list[AllowEntry] = field(default_factory=list)
+    # argv run after each saved recording; "{path}" -> the final file. Empty = off.
+    post_record_command: list[str] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Config":
@@ -87,7 +89,23 @@ class Config:
             poll_interval_seconds=float(data["poll_interval_seconds"]),
             min_recording_seconds=float(data["min_recording_seconds"]),
             allowlist=allow,
+            post_record_command=_parse_command(data.get("post_record_command")),
         )
+
+
+def _parse_command(value: Any) -> list[str]:
+    """`post_record_command` must be an argv list; anything else turns it off.
+
+    A list (not a shell string) so the recording path never goes through a
+    shell: file names come from app names and are not ours to quote.
+    """
+    if not value:
+        return []
+    if isinstance(value, list) and all(isinstance(a, str) for a in value):
+        return list(value)
+    LOG.warning("Ignoring post_record_command: expected a list of strings, "
+                "got %r", value)
+    return []
 
 
 def _load_defaults() -> dict[str, Any]:
