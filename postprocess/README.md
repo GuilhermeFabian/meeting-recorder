@@ -1,8 +1,9 @@
 # mr-postprocess
 
 Pós-processamento das gravações do MeetingRecorder, chamado pelo
-`post_record_command` do app. Só biblioteca padrão do Python 3.10+, mais
-`ffmpeg`/`ffprobe`; `notify-send` é opcional.
+`post_record_command` do app. Python 3.10+ e `ffmpeg`/`ffprobe`. O
+`mr-transcribe` usa só a biblioteca padrão; o `mr-extract` precisa do numpy
+(`sudo apt install python3-numpy`). `notify-send` é opcional.
 
 ## `mr-transcribe`: transcrição com o Deepgram
 
@@ -102,11 +103,103 @@ Desfazer: esvaziar `post_record_command` e apagar o symlink. O serviço roda
 para cada usuário (`bcr`, `bcrnoc`): a chave e a config ficam no `~/.config`
 de cada um.
 
+## `mr-extract`: imagens de antes e depois por evento
+
+```sh
+mr-extract ~/Videos/MeetingRecorder/Chrome_2026-12-08_11-02-36.mkv
+# -> ~/Videos/MeetingRecorder/frames/Chrome_2026-12-08_11-02-36/
+```
+
+Determinístico (ffmpeg + numpy, sem LLM). Para cada mudança da tela, grava
+`NNN_HH-MM-SS_antes.webp` e `NNN_HH-MM-SS_depois.webp`, mais:
+
+- `index.json`: os eventos com imagem, no formato do protótipo da IND-1215
+  (`start`, `end`, `dur`, `before`, `after`, `box`, `area`, `type`
+  `local`/`scroll`/`page`, `persistent`, `scroll_px`, `changed_frac`,
+  `before_t`, `after_t`, `id`, `before_img`, `after_img`);
+- `events_all.json`: todos os eventos, inclusive os descartados (com o motivo
+  em `ui`), o tamanho da análise e do vídeo e os parâmetros usados. É o que o
+  visualizador (`mr-view`) lê.
+
+Como funciona:
+
+1. Passagem grossa: o ffmpeg decodifica a 1 fps, em cinza, 480x300, por pipe
+   (sem arquivo bruto; os quadros ficam comprimidos em memória, ~150 MB para
+   80 min). A tela é dividida em blocos de 30 px; um segundo conta quando 2 ou
+   mais blocos mudam fora das regiões de vídeo (câmeras, que mudam em 40% dos
+   segundos de uma janela de 31 s).
+2. Eventos: trechos seguidos (pausa de até 2 s) viram um evento; "antes" é o
+   início e "depois" é o fim + 2 s. Só os que deixam a tela diferente
+   (`persistent`) ganham imagem.
+3. Passagem fina: para cada evento, o ffmpeg lê 4 s a 10 fps e escolhe o
+   último quadro antes da mudança (`before_t`) e o primeiro estável depois
+   (`after_t`).
+
+Melhorias sobre o protótipo (todas desligadas com `--prototipo`):
+
+- **Divisão de eventos longos** (`--sem-divisao` desliga): um trecho é cortado
+  quando passa de rolagem para mudança (ou o contrário), quando a mudança
+  escala (hover e depois clique) e quando, depois de uma pausa, ela aparece
+  noutra região. O subevento pequeno logo antes de um maior (`preambulo`) não
+  ganha imagem: o "antes" do maior já mostra o resultado dele.
+- **Rolagem com deslocamento grande** (`--sem-rolagem` volta ao teste do
+  protótipo, até 60 px): cada bloco que mudou procura, na mesma coluna, onde
+  estava no quadro anterior (até 60% da altura); o deslocamento mais votado é
+  conferido em todos os blocos que mudaram. Acha a rolagem de um painel dentro
+  de uma tela parada (a "Biblioteca de aulas").
+- **Menos eventos de interface** (`--sem-filtro-interface` desliga): não
+  ganham imagem o destaque de miniatura e a moldura em volta das câmeras
+  (`borda_de_video`), o controle flutuante que aparece e some, como os
+  botões do Meet (`volta_ao_antes`, os dois lados), e o `preambulo`.
+
+A pasta é a da gravação (contrato D3 da IND-1215): o `transcript.json` do
+`mr-transcribe` e o `visualizador.html` do `mr-view` ficam junto, e o
+extrator nunca mexe neles. O `index.json` é gravado por último e marca a
+extração feita: com ele presente, o comando pula (saída 0), a não ser com
+`--force`, que refaz apagando só os `NNN_*.webp`, o `index.json` e o
+`events_all.json`.
+
+Opções: `-o PASTA` (padrão `frames/<nome>` ao lado do vídeo), `--force`,
+`--roi x0,y0,x1,y1` (só esse retângulo, em pixels do vídeo), `--ignorar
+x0,y0,x1,y1` (repetível), `-j N` (ffmpeg em paralelo) e os limites
+(`mr-extract --help`). Saídas: `0` feito ou pulado, `1` falha do ffmpeg,
+`2` uso (vídeo inexistente, sem ffmpeg ou sem numpy).
+
+### Comparação com o protótipo
+
+Nas duas gravações de 08/12 (11-02-36, 55 min; 13-00-05, 82 min):
+
+| | protótipo | `--prototipo` | padrão |
+|---|---|---|---|
+| 11-02-36: eventos / com imagem | 174 / 161 | 174 / 161 | 265 / 203 |
+| 13-00-05: eventos / com imagem | 329 / 307 | 329 / 307 | 482 / 357 |
+
+`--prototipo` reproduz o `index.json` de referência campo a campo, inclusive
+`before_t`/`after_t` (tolerância zero). No padrão, mais imagens vêm da
+divisão de eventos longos. Os eventos do protótipo que ficam sem imagem são
+quase todos destaque de miniatura e botões do Meet. Cada gravação leva de 3
+a 6 min, com uns 300 MB de memória.
+
+Pendências conhecidas:
+
+- conteúdo que muda dentro de uma região de vídeo animada (um jogo
+  compartilhado) pode cair como `borda_de_video`;
+- num diálogo que troca de conteúdo ou numa troca de layout do Meet (galeria
+  para apresentação), o evento às vezes sai como `scroll` (as imagens saem do
+  mesmo jeito);
+- alguns destaques de miniatura no modo galeria ainda ganham imagem;
+- o lado que fecha um controle flutuante só é descartado dentro da janela de
+  4 s.
+
+Desfazer: apagar a pasta `frames/<nome>`; o vídeo nunca é alterado.
+
 ## Testes
 
 ```sh
 python3 postprocess/tests/run_tests.py
 ```
 
-Sem rede e sem chave: um servidor local faz o papel do Deepgram e o vídeo de
-teste é gerado pelo ffmpeg.
+Sem rede e sem chave: um servidor local faz o papel do Deepgram e os vídeos de
+teste são gerados pelo ffmpeg. O do `mr-extract` é uma tela sintética de 40 s
+com câmera, hover, diálogo, rolagem de 80 px, controle flutuante e troca de
+página; o modo `--prototipo` é comparado com uma cópia literal do protótipo.

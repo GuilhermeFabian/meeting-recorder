@@ -24,8 +24,15 @@ def load_module(path: Path):
 
 def main() -> int:
     passed = failed = 0
+    skipped = 0
     for test_file in sorted(HERE.glob("test_*.py")):
-        mod = load_module(test_file)
+        try:
+            mod = load_module(test_file)
+        except ModuleNotFoundError as e:
+            # dependência opcional (o numpy do mr-extract): pula o arquivo, não a suíte
+            skipped += 1
+            print(f"SKIP {test_file.name}: falta o módulo {e.name}")
+            continue
         for name in dir(mod):
             if not name.startswith("test_"):
                 continue
@@ -40,7 +47,7 @@ def main() -> int:
                 failed += 1
                 print(f"FAIL {test_file.name}::{name}")
                 traceback.print_exc()
-    print(f"\n{passed} passed, {failed} failed")
+    print(f"\n{passed} passed, {failed} failed" + (f", {skipped} file(s) skipped" if skipped else ""))
     return 1 if failed else 0
 
 

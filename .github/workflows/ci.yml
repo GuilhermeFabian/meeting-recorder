@@ -27,9 +27,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Stdlib only; the end-to-end tests need ffmpeg to build a test video.
-      - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # mr-transcribe is stdlib only; mr-extract needs numpy. The end-to-end
+      # tests need ffmpeg to build test videos.
+      - name: Install ffmpeg and numpy
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg python3-numpy
 
       - name: Run tests
         run: python3 postprocess/tests/run_tests.py
