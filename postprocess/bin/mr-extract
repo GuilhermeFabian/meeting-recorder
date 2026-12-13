@@ -1,0 +1,7 @@
+#!/bin/sh
+# Roda o mr-extract direto do checkout, sem instalar. Precisa de numpy no
+# python3 (ou aponte MR_PYTHON para um venv que tenha). Pode ser ligado por
+# symlink em ~/.local/bin.
+here=$(dirname "$(readlink -f "$0")")
+PYTHONPATH="$here/..${PYTHONPATH:+:$PYTHONPATH}" exec "${MR_PYTHON:-python3}" -c \
+  'import sys; from mr_postprocess.extract import main; sys.exit(main())' "$@"

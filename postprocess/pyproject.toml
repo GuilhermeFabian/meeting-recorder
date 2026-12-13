@@ -5,14 +5,16 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mr-postprocess"
 version = "0.1.0"
-description = "Pós-processamento das gravações do MeetingRecorder: transcrição Deepgram."
+description = "Pós-processamento das gravações do MeetingRecorder: transcrição Deepgram e imagens por evento."
 requires-python = ">=3.10"
 license = { text = "MIT" }
-# Só biblioteca padrão. Precisa de ffmpeg/ffprobe no PATH; notify-send é opcional.
-dependencies = []
+# mr-transcribe: só biblioteca padrão. mr-extract: numpy.
+# Os dois precisam de ffmpeg/ffprobe no PATH; notify-send é opcional.
+dependencies = ["numpy"]
 
 [project.scripts]
 mr-transcribe = "mr_postprocess.transcribe:main"
+mr-extract = "mr_postprocess.extract:main"
 
 [tool.setuptools]
 packages = ["mr_postprocess"]
