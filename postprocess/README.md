@@ -68,11 +68,18 @@ Sem instalar nada, pelo wrapper do checkout:
 ln -s "$PWD/postprocess/bin/mr-transcribe" ~/.local/bin/mr-transcribe
 ```
 
-No `~/.config/meeting-recorder/config.json`, com o hook da IND-1216:
+No `~/.config/meeting-recorder/config.json`, com o hook da IND-1216. O
+`systemd-run --user --collect` tira a transcrição do cgroup do serviço, para
+que reiniciar o app não a mate no meio; use o caminho absoluto, porque a
+unidade não herda o `PATH` do shell:
 
 ```json
-"post_record_command": ["mr-transcribe", "{path}"]
+"post_record_command": ["systemd-run", "--user", "--collect",
+                        "/home/USUARIO/.local/bin/mr-transcribe", "{path}"]
 ```
+
+A saída vai para o journal do usuário, na unidade `run-*.service` que o
+`systemd-run` cria (`journalctl --user -u 'run-*' --since today`).
 
 Desfazer: esvaziar `post_record_command` e apagar o symlink. O serviço roda
 para cada usuário (`bcr`, `bcrnoc`): a chave e a config ficam no `~/.config`
