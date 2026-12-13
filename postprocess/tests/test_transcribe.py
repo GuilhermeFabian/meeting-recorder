@@ -1,4 +1,4 @@
-"""Testes da transcrição (IND-1217), sem rede e sem chave real.
+"""Testes da transcrição (IND-1217/IND-1223), sem rede e sem chave real.
 
 Um servidor HTTP local faz o papel do Deepgram; o vídeo é gerado pelo ffmpeg
 (testsrc + seno). A resposta é sintética: as gravações reais são reuniões com
@@ -13,9 +13,10 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import urllib.parse
 from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from mr_postprocess import formats, transcribe
@@ -55,6 +56,7 @@ EXPECTED_TXT = (
 class FakeDeepgram:
     def __init__(self, statuses=(200,)):
         self.statuses = list(statuses)
+        self.slow_seconds = 3.0
         self.requests = []
         fake = self
 
@@ -63,6 +65,9 @@ class FakeDeepgram:
                 body = self.rfile.read(int(self.headers["Content-Length"]))
                 fake.requests.append({"path": self.path, "headers": dict(self.headers), "body": body})
                 status = fake.statuses.pop(0) if fake.statuses else 200
+                if status == "slow":  # responde depois do timeout do cliente
+                    threading.Event().wait(fake.slow_seconds)  # time.sleep é anulado por no_sleep()
+                    status = 200
                 payload = (json.dumps(RESPONSE) if status == 200
                            else json.dumps({"err_msg": f"erro {status}"})).encode()
                 self.send_response(status)
@@ -74,7 +79,7 @@ class FakeDeepgram:
             def log_message(self, *a):
                 pass
 
-        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}/v1/listen"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
@@ -191,6 +196,9 @@ def test_transcribes_video_and_writes_json_txt_srt():
         assert json.loads(video.with_suffix(".json").read_bytes()) == RESPONSE
         assert video.with_suffix(".txt").read_text() == EXPECTED_TXT
         assert video.with_suffix(".srt").read_text() == EXPECTED_SRT
+        # contrato D3: a pasta da gravação (frames/NOME) recebe a transcrição
+        d3 = video.parent / "frames" / video.stem / "transcript.json"
+        assert json.loads(d3.read_bytes()) == RESPONSE
         assert FAKE_KEY not in logs.getvalue()
         leftovers = [p.name for p in video.parent.iterdir() if p.name.startswith(".")]
         assert leftovers == [], leftovers
@@ -246,6 +254,7 @@ def test_client_error_is_not_retried_and_writes_nothing():
         assert len(fake.requests) == 1
         for ext in ("json", "txt", "srt"):
             assert not video.with_suffix(f".{ext}").exists(), ext
+        assert not (video.parent / "frames").exists()
         assert FAKE_KEY not in logs.getvalue()
 
 
@@ -286,3 +295,101 @@ def test_notify_sends_desktop_notification_and_never_raises():
         transcribe.subprocess.run, transcribe.shutil.which = orig_run, orig_which
     assert calls == [["notify-send", "-a", "MeetingRecorder", "-u", "normal",
                       "Transcrição pronta", "x.txt"]]
+
+
+def test_rate_limit_is_retried():
+    no_sleep()
+    with workspace(statuses=(429, 200)) as (video, cfg, fake):
+        assert transcribe.transcribe(video, cfg) == "done"
+        assert len(fake.requests) == 2
+
+
+def test_timeout_is_retried_then_fails_without_output():
+    no_sleep()
+    with workspace(statuses=("slow", "slow", "slow")) as (video, cfg, fake):
+        cfg.update(request_timeout_seconds=0.5, retries=2)
+        started = time.monotonic()
+        try:
+            transcribe.transcribe(video, cfg)
+        except transcribe.TranscribeError as exc:
+            assert exc.code == transcribe.EXIT_DEEPGRAM
+            assert "timed out" in str(exc).lower(), exc
+        else:
+            raise AssertionError("timeout não virou erro")
+        assert time.monotonic() - started < 10, "não respeitou o timeout"
+        assert len(fake.requests) == 3
+        assert not video.with_suffix(".json").exists()
+
+
+def test_frames_dir_option():
+    with workspace() as (video, cfg, fake):
+        other = video.parent / "outra"
+        conf = video.parent / "config.json"
+        conf.write_text(json.dumps({"deepgram_url": cfg["deepgram_url"]}))
+        assert transcribe.main([str(video), "--config", str(conf), "--no-notify",
+                                "--key-file", cfg["deepgram_key_file"], "--min-duration", "1",
+                                "--frames-dir", str(other)]) == 0
+        assert (other / video.stem / "transcript.json").exists()
+        assert not (video.parent / "frames").exists()
+
+
+def test_backfills_transcript_json_without_calling_deepgram():
+    with workspace() as (video, cfg, fake):
+        video.with_suffix(".json").write_text(json.dumps(RESPONSE))
+        assert transcribe.transcribe(video, cfg) == "skip:exists"
+        d3 = video.parent / "frames" / video.stem / "transcript.json"
+        assert json.loads(d3.read_bytes()) == RESPONSE
+        assert fake.requests == []
+
+
+# --------------------------------------------------------------------------- chave
+
+def test_key_from_environment_variable():
+    with workspace() as (video, cfg, fake):
+        cfg["deepgram_key_file"] = None
+        env_key = "dg-env-fedcba9876543210"
+        old = os.environ.get(transcribe.KEY_ENV)
+        os.environ[transcribe.KEY_ENV] = env_key
+        try:
+            with captured_logs() as logs:
+                assert transcribe.transcribe(video, cfg) == "done"
+        finally:
+            if old is None:
+                os.environ.pop(transcribe.KEY_ENV, None)
+            else:
+                os.environ[transcribe.KEY_ENV] = old
+        assert fake.requests[0]["headers"]["Authorization"] == f"Token {env_key}"
+        assert env_key not in logs.getvalue()
+
+
+def test_key_precedence_file_then_env_then_defaults():
+    with workspace() as (video, cfg, fake):
+        keyfile = cfg["deepgram_key_file"]
+        env = {transcribe.KEY_ENV: "dg-env"}
+        assert transcribe.resolve_key({"deepgram_key_file": keyfile}, env) == FAKE_KEY
+        assert transcribe.resolve_key({"deepgram_key_file": None}, env) == "dg-env"
+
+        default = video.parent / "padrao.key"
+        default.write_text("dg-padrao\n")
+        os.chmod(default, 0o600)
+        orig = transcribe.DEFAULT_KEY_FILES
+        transcribe.DEFAULT_KEY_FILES = (video.parent / "nao-existe.key", default)
+        try:
+            assert transcribe.resolve_key({"deepgram_key_file": None}, {}) == "dg-padrao"
+            os.chmod(default, 0o640)
+            try:
+                transcribe.resolve_key({"deepgram_key_file": None}, {})
+            except transcribe.TranscribeError as exc:
+                assert exc.code == transcribe.EXIT_NO_KEY and "dg-padrao" not in str(exc)
+            else:
+                raise AssertionError("aceitou o arquivo padrão com permissão 640")
+            default.unlink()
+            try:
+                transcribe.resolve_key({"deepgram_key_file": None}, {})
+            except transcribe.TranscribeError as exc:
+                assert exc.code == transcribe.EXIT_NO_KEY
+                assert transcribe.KEY_ENV in str(exc)
+            else:
+                raise AssertionError("seguiu sem chave nenhuma")
+        finally:
+            transcribe.DEFAULT_KEY_FILES = orig

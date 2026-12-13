@@ -1,4 +1,4 @@
-"""Transcreve uma gravação com o Deepgram pré-gravado (IND-1217).
+"""Transcreve uma gravação com o Deepgram pré-gravado (IND-1217/IND-1223).
 
 Uso: ``mr-transcribe VIDEO.mkv [--force] [--config F] ...``
 
@@ -9,14 +9,17 @@ Fluxo:
 3. Extrai o áudio com ffmpeg (mono, 16 kHz, Opus em Ogg) num diretório
    temporário: um áudio de 1 h fica em ~15 MB, o vídeo tem centenas de MB.
 4. Envia ao Deepgram (``nova-3``, ``pt-BR``, diarização, utterances,
-   smart_format) e grava ``VIDEO.txt``, ``VIDEO.srt`` e, por último,
-   ``VIDEO.json`` (a resposta crua). O ``.json`` é a marca de "pronto":
-   só aparece se tudo deu certo.
+   smart_format) e grava ``VIDEO.txt``, ``VIDEO.srt``,
+   ``frames/VIDEO/transcript.json`` (contrato D3 da IND-1215) e, por último,
+   ``VIDEO.json`` (a resposta crua). O ``.json`` ao lado do vídeo é a marca
+   de "pronto": só aparece se tudo deu certo.
 5. Avisa com ``notify-send``.
 
-A chave fica num arquivo com permissão 600 (``deepgram_key_file``). O
-programa se recusa a usar um arquivo legível por outros e nunca escreve a
-chave em log, mensagem de erro ou arquivo de saída.
+A chave vem, nesta ordem: do arquivo indicado (``--key-file`` ou
+``deepgram_key_file`` na config); da variável ``DEEPGRAM_API_KEY``; do
+primeiro arquivo existente em ``DEFAULT_KEY_FILES``. Arquivo só com
+permissão 600. O programa nunca escreve a chave em log, mensagem de erro ou
+arquivo de saída.
 
 Códigos de saída: 0 feito ou pulado; 2 erro de uso/config; 3 sem chave;
 4 falha do ffmpeg; 5 falha do Deepgram.
@@ -47,8 +50,18 @@ log = logging.getLogger("mr-transcribe")
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "mr-postprocess"
 DEFAULT_CONFIG_PATH = CONFIG_DIR / "config.json"
 
+KEY_ENV = "DEEPGRAM_API_KEY"
+# Sem arquivo indicado nem variável: o primeiro destes que existir.
+DEFAULT_KEY_FILES = (
+    CONFIG_DIR / "deepgram.key",
+    Path.home() / ".config" / "agent-fleet" / "deepgram.key",
+)
+
 DEFAULTS: dict = {
-    "deepgram_key_file": str(CONFIG_DIR / "deepgram.key"),
+    # None = variável de ambiente ou DEFAULT_KEY_FILES.
+    "deepgram_key_file": None,
+    # Pasta das imagens por gravação (contrato D3). None = <pasta do vídeo>/frames.
+    "frames_dir": None,
     "deepgram_url": "https://api.deepgram.com/v1/listen",
     "model": "nova-3",
     "language": "pt-BR",
@@ -104,6 +117,23 @@ def read_key(path: str) -> str:
     if not key or any(c.isspace() for c in key):
         raise TranscribeError(f"chave do Deepgram: {p} vazio ou com mais de um valor", EXIT_NO_KEY)
     return key
+
+
+def resolve_key(cfg: dict, env: dict | None = None) -> str:
+    """Arquivo indicado > ``DEEPGRAM_API_KEY`` > ``DEFAULT_KEY_FILES``."""
+    env = os.environ if env is None else env
+    if cfg.get("deepgram_key_file"):
+        return read_key(cfg["deepgram_key_file"])
+    value = (env.get(KEY_ENV) or "").strip()
+    if value:
+        if any(c.isspace() for c in value):
+            raise TranscribeError(f"chave do Deepgram: {KEY_ENV} com mais de um valor", EXIT_NO_KEY)
+        return value
+    for path in DEFAULT_KEY_FILES:
+        if path.exists():
+            return read_key(str(path))
+    tried = ", ".join(str(p) for p in DEFAULT_KEY_FILES)
+    raise TranscribeError(f"sem chave do Deepgram: defina {KEY_ENV} ou crie {tried}", EXIT_NO_KEY)
 
 
 # --------------------------------------------------------------------------- mídia
@@ -186,8 +216,12 @@ def _error_detail(exc: urllib.error.HTTPError) -> str:
 
 # --------------------------------------------------------------------------- saída
 
-def outputs_for(video: Path) -> dict[str, Path]:
-    return {ext: video.with_suffix(f".{ext}") for ext in ("json", "txt", "srt")}
+def outputs_for(video: Path, cfg: dict | None = None) -> dict[str, Path]:
+    out = {ext: video.with_suffix(f".{ext}") for ext in ("json", "txt", "srt")}
+    frames = (cfg or {}).get("frames_dir")
+    frames = Path(frames).expanduser() if frames else video.parent / "frames"
+    out["transcript"] = frames / video.stem / "transcript.json"
+    return out
 
 
 def _write_atomic(path: Path, data: bytes) -> None:
@@ -208,11 +242,14 @@ def _umask() -> int:
     return mask
 
 
-def write_outputs(video: Path, raw: bytes) -> dict[str, Path]:
+def write_outputs(video: Path, raw: bytes, cfg: dict | None = None) -> dict[str, Path]:
     response = json.loads(raw)
-    out = outputs_for(video)
+    out = outputs_for(video, cfg)
     _write_atomic(out["txt"], formats.to_txt(response).encode("utf-8"))
     _write_atomic(out["srt"], formats.to_srt(response).encode("utf-8"))
+    # Contrato D3: a pasta da gravação (a mesma das imagens) leva a transcrição.
+    out["transcript"].parent.mkdir(parents=True, exist_ok=True)
+    _write_atomic(out["transcript"], raw)
     _write_atomic(out["json"], raw)  # por último: marca de concluído
     return out
 
@@ -236,9 +273,15 @@ def transcribe(video: Path, cfg: dict, force: bool = False) -> str:
     video = video.expanduser().resolve()
     if not video.is_file():
         raise TranscribeError(f"vídeo não encontrado: {video}", EXIT_USAGE)
-    out = outputs_for(video)
+    out = outputs_for(video, cfg)
     if out["json"].exists() and not force:
-        log.info("já transcrito, pulando: %s", out["json"])
+        if not out["transcript"].exists():
+            # Transcrita antes do contrato D3: completa a pasta sem chamar o Deepgram.
+            out["transcript"].parent.mkdir(parents=True, exist_ok=True)
+            _write_atomic(out["transcript"], out["json"].read_bytes())
+            log.info("já transcrito; copiado para %s", out["transcript"])
+        else:
+            log.info("já transcrito, pulando: %s", out["json"])
         return "skip:exists"
 
     lock_path = video.parent / f".{video.stem}.transcribe.lock"
@@ -256,7 +299,7 @@ def transcribe(video: Path, cfg: dict, force: bool = False) -> str:
             if duration < min_dur:
                 log.info("gravação de %.0f s abaixo do mínimo de %.0f s, pulando", duration, min_dur)
                 return "skip:short"
-            key = read_key(cfg["deepgram_key_file"])
+            key = resolve_key(cfg)
             started = time.monotonic()
             with tempfile.TemporaryDirectory(prefix="mr-transcribe-") as tmp:
                 audio = Path(tmp) / "audio.ogg"
@@ -264,7 +307,7 @@ def transcribe(video: Path, cfg: dict, force: bool = False) -> str:
                 extract_audio(video, audio)
                 log.info("enviando %.1f MB ao Deepgram", audio.stat().st_size / 1e6)
                 raw = call_deepgram(audio, key, cfg)
-            write_outputs(video, raw)
+            write_outputs(video, raw, cfg)
             log.info("transcrição pronta em %.0f s: %s", time.monotonic() - started, out["txt"])
             return "done"
         finally:
@@ -276,7 +319,9 @@ def build_parser() -> argparse.ArgumentParser:
                                 description="Transcreve uma gravação do MeetingRecorder com o Deepgram.")
     p.add_argument("video", type=Path, help="arquivo .mkv da gravação")
     p.add_argument("--config", type=Path, help=f"config JSON (padrão {DEFAULT_CONFIG_PATH})")
-    p.add_argument("--key-file", help="arquivo da chave do Deepgram (permissão 600)")
+    p.add_argument("--key-file", help=f"arquivo da chave do Deepgram (permissão 600); "
+                                      f"sem ele, {KEY_ENV} ou {DEFAULT_KEY_FILES[0]}")
+    p.add_argument("--frames-dir", help="pasta das pastas por gravação (padrão: frames/ ao lado do vídeo)")
     p.add_argument("--min-duration", type=float, help="duração mínima em segundos")
     p.add_argument("--language", help="idioma (padrão pt-BR)")
     p.add_argument("--model", help="modelo (padrão nova-3)")
@@ -295,7 +340,8 @@ def main(argv: list[str] | None = None) -> int:
     except TranscribeError as exc:
         log.error("%s", exc)
         return exc.code
-    for opt, key in (("key_file", "deepgram_key_file"), ("min_duration", "min_duration_seconds"),
+    for opt, key in (("key_file", "deepgram_key_file"), ("frames_dir", "frames_dir"),
+                     ("min_duration", "min_duration_seconds"),
                      ("language", "language"), ("model", "model")):
         if getattr(args, opt) is not None:
             cfg[key] = getattr(args, opt)
