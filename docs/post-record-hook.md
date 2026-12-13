@@ -44,7 +44,7 @@ idênticos à tag `v0.3.5`). Escrever ali exige `sudo`.
 ### Opção A: patch no pacote do sistema (vale para os dois usuários)
 
 ```sh
-cd <clone do fork>          # git@github.com:GuilhermeFabian/meeting-recorder.git, branch main
+cd <clone do fork>          # https://github.com/indelevel-studios/meeting-recorder, branch main
 sudo patch -p1 -b -d /usr/lib/python3/dist-packages --dry-run < packaging/post-record-command.patch
 sudo patch -p1 -b -d /usr/lib/python3/dist-packages < packaging/post-record-command.patch
 ```
@@ -77,7 +77,7 @@ Cada usuário aponta o próprio serviço para uma cópia do fork. O `PYTHONPATH`
 vem antes do `dist-packages`, então o pacote do sistema fica intacto.
 
 ```sh
-git clone git@github.com:GuilhermeFabian/meeting-recorder.git ~/.local/lib/meeting-recorder-fork
+git clone https://github.com/indelevel-studios/meeting-recorder.git ~/.local/lib/meeting-recorder-fork
 mkdir -p ~/.config/systemd/user/meeting-recorder.service.d
 printf '[Service]\nEnvironment=PYTHONPATH=%s\n' "$HOME/.local/lib/meeting-recorder-fork" \
   > ~/.config/systemd/user/meeting-recorder.service.d/fork.conf
