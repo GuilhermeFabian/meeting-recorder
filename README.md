@@ -175,6 +175,7 @@ The GUI covers everything, but the config file is
 | `poll_interval_seconds` | How often capture streams are checked |
 | `min_recording_seconds` | Discard recordings shorter than this |
 | `allowlist` | `{"match": "<substring>", "app": "<Display Name>"}` rules |
+| `post_record_command` | Command run after each **saved** recording, as an argv list; every `{path}` is replaced by the final file's absolute path, e.g. `["mr-postprocess", "{path}"]`. Started in the background; a failure is only logged. Empty (default) = off. See [docs/post-record-hook.md](docs/post-record-hook.md). |
 
 To watch another app, add an allowlist entry matching its process name:
 

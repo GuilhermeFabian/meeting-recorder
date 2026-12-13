@@ -22,6 +22,7 @@
   "stop_debounce_seconds": 3.0,
   "poll_interval_seconds": 1.0,
   "min_recording_seconds": 3.0,
+  "post_record_command": [],
   "allowlist": [
     {"match": "zoom", "app": "Zoom"},
     {"match": "teams", "app": "Teams"},

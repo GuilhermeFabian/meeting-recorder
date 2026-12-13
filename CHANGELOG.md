@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **`post_record_command`**: an argv list run after each saved recording, with
+  `{path}` replaced by the final file. It starts detached and is never waited
+  on from the main loop, so it cannot delay or break a recording; a command
+  that fails to start or exits non-zero is only logged. Discarded and failed
+  recordings do not fire it.
+
 ## [0.3.6] — 2026-12-08
 
 ### Fixed
