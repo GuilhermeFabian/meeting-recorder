@@ -54,6 +54,7 @@
   .tick.cur { background: var(--box); width: 4px; margin-left: -2px; top: 1px; bottom: 1px; }
   aside { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
   .search { display: flex; gap: 6px; align-items: center; padding: 10px; border-bottom: 1px solid var(--line); }
+  .search input:disabled { background: var(--bg); }
   .search input { flex: 1; min-width: 0; font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; }
   .search .count { color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .legend { padding: 6px 12px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
@@ -167,6 +168,8 @@ function buildTranscript() {
     box.innerHTML = `<div class="empty">${DATA.transcript ? "A transcrição não tem falas." :
       "Sem transcrição para esta gravação. As imagens funcionam normalmente."}</div>`;
     $("q").disabled = true;
+    $("q").placeholder = "Busca indisponível sem transcrição";
+    $("legend").hidden = true;
     return;
   }
   const frag = document.createDocumentFragment();
