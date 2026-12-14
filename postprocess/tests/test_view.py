@@ -159,3 +159,98 @@ def test_cli_accepts_video_path_and_reports_missing_index():
         assert view.main([str(tmp / "Chrome_2026-01-01_10-00-00.mkv"), "--nao-abrir"]) == 0
         assert (folder / "visualizador.html").is_file()
         assert view.main([str(tmp / "nada"), "--nao-abrir"]) == 2
+
+
+def test_transcript_json_in_folder_wins():
+    with tempfile.TemporaryDirectory() as d:
+        folder = make_recording(Path(d))
+        resp = json.loads(json.dumps(RESPONSE))
+        resp["results"]["channels"][0]["alternatives"][0]["paragraphs"]["paragraphs"][0]["sentences"][0]["text"] = "D3."
+        (folder / "transcript.json").write_text(json.dumps(resp))
+        data = view.build_data(folder)
+        assert data["transcript"] == "transcript.json"
+        assert data["phrases"][0]["text"] == "D3."
+
+
+def test_duration_from_video_without_transcript():
+    import shutil
+    import subprocess
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        print("  (sem ffmpeg: pulado)")
+        return
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        folder = make_recording(tmp, transcript=False, video=False)
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=64x40:d=3",
+                        str(tmp / "Chrome_2026-01-01_10-00-00.mkv")], check=True)
+        data = view.build_data(folder)
+        assert data["phrases"] == [] and 2.5 < data["duration"] < 3.5
+
+
+def test_page_has_ux_texts_and_accessibility_hooks():
+    html = view.TEMPLATE.read_text()
+    # textos da seção 10 do documento ux da IND-1224
+    for txt in ("Buscar na transcrição  /", "Nada encontrado", "Busca indisponível sem transcrição",
+                "Clique ou Z para ampliar", "Tamanho real · Esc volta", "Sem eventos", "Atalhos de teclado",
+                "Fechar (Esc)", "▶ Vídeo", "Região", "tela inteira", "sem falas", "com esta tela",
+                "Sem transcrição para esta gravação.", "A transcrição não tem falas.",
+                "Nenhuma mudança de tela detectada.", "Nenhuma imagem nesta gravação",
+                "Imagem não encontrada", "Não consegui abrir o vídeo aqui.", "Para abrir num player:"):
+        assert txt in html, txt
+    assert 'role="slider"' in html and 'aria-live="polite"' in html
+    # a lista rola sozinha (scrollTop), nunca a página
+    assert "scrollIntoView" not in html
+
+
+def _get(url, headers=None):
+    import urllib.error
+    import urllib.request
+    req = urllib.request.Request(url, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, dict(r.headers), r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers), b""
+
+
+def test_server_serves_only_the_recording_with_ranges():
+    import threading
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        folder = make_recording(tmp)
+        (tmp / "Chrome_2026-01-01_10-00-00.mkv").write_bytes(bytes(range(256)) * 4)
+        other = tmp / "frames" / "Outra"
+        other.mkdir()
+        (other / "001_00-00-01_antes.webp").write_bytes(b"RIFF")
+        (tmp / "Outra.mkv").write_bytes(b"x")
+        data = view.build_data(folder)
+        page = view.write(folder, data)
+        srv = view.make_server(folder, page, Path(data["video_abs"]))
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            assert srv.server_address[0] == "127.0.0.1"
+            url = srv.page_url
+            assert url.endswith("/frames/Chrome_2026-01-01_10-00-00/visualizador.html")
+            st, hd, body = _get(url)
+            assert st == 200 and b"const DATA = {" in body
+            base = url.rsplit("/", 1)[0]
+            assert _get(base + "/001_00-00-05_antes.webp")[0] == 200
+            # o vídeo pelo mesmo caminho relativo da página, com Range
+            vurl = base + "/" + data["video"]
+            st, hd, body = _get(vurl, {"Range": "bytes=10-19"})
+            assert st == 206 and body == bytes(range(10, 20))
+            assert hd["Content-Range"] == "bytes 10-19/1024" and hd["Content-Type"] == "video/x-matroska"
+            st, hd, body = _get(vurl, {"Range": "bytes=-4"})
+            assert st == 206 and body == bytes(range(252, 256))
+            assert _get(vurl, {"Range": "bytes=5000-"})[0] == 416
+            assert len(_get(vurl)[2]) == 1024
+            # nada além da gravação: outra gravação, o vídeo dela, listagem, ../
+            root = url.split("/frames/")[0]
+            for path in ("/frames/Outra/001_00-00-01_antes.webp", "/Outra.mkv", "/frames/", "/",
+                         "/frames/Chrome_2026-01-01_10-00-00/", "/frames/Chrome_2026-01-01_10-00-00/../../Outra.mkv",
+                         "/frames/Chrome_2026-01-01_10-00-00/%2e%2e/%2e%2e/Outra.mkv"):
+                assert _get(root + path)[0] == 404, path
+        finally:
+            srv.shutdown()
+            srv.server_close()

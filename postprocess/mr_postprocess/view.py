@@ -1,24 +1,30 @@
-"""Visualizador das imagens por evento com a transcrição (IND-1219, v1).
+"""Visualizador das imagens por evento com a transcrição (IND-1219, IND-1225).
 
 ``mr-view <pasta>`` lê ``<pasta>/index.json`` (saída do extrator de imagens)
-e o ``.json`` do Deepgram da mesma gravação, e grava
+e a resposta do Deepgram da mesma gravação (``<pasta>/transcript.json``, do
+contrato D3, ou ``NOME.json`` ao lado do vídeo), e grava
 ``<pasta>/visualizador.html``: uma página estática, com os dados embutidos, que
 abre direto do disco (``file://``), sem servidor nem rede. As imagens e o vídeo
 são referenciados por caminho relativo, então a página continua funcionando
-se a pasta da gravação for movida inteira.
+se a pasta da gravação for movida inteira. Com ``--servir``, a mesma página é
+servida em ``http://127.0.0.1``, só com os arquivos da gravação.
+
+A tela segue o documento ``ux`` da IND-1224 (D13): imagem à esquerda e, à
+direita, uma seção por evento com as falas dele.
 
 Layout padrão das pastas (o do MeetingRecorder)::
 
     ~/Videos/MeetingRecorder/NOME.mkv
     ~/Videos/MeetingRecorder/NOME.json            (Deepgram)
+    ~/Videos/MeetingRecorder/frames/NOME/transcript.json   (a mesma resposta, D3)
     ~/Videos/MeetingRecorder/frames/NOME/index.json
     ~/Videos/MeetingRecorder/frames/NOME/NNN_HH-MM-SS_{antes,depois}.webp
 
 Cada evento tem um instante ``t`` (``before_t``, logo antes da mudança). A fala
 é dividida por esses instantes: o trecho do evento k vai de ``t[k]`` até
 ``t[k+1]`` (o que se falou com aquela tela à vista); o que veio antes do
-primeiro evento fica com ele. Na página, o painel mostra o trecho do evento
-anterior e o do evento atual, e um clique numa frase leva ao evento dono dela.
+primeiro evento fica com ele. Na página, cada evento da lista traz as frases
+dele, e um clique numa frase leva ao evento dono dela.
 """
 
 from __future__ import annotations
@@ -27,12 +33,17 @@ import argparse
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import webbrowser
+from http import HTTPStatus
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from bisect import bisect_right
 from pathlib import Path
 
 INDEX_NAME = "index.json"
+TRANSCRIPT_NAME = "transcript.json"
 ALL_EVENTS_NAME = "events_all.json"
 OUT_NAME = "visualizador.html"
 TEMPLATE = Path(__file__).with_name("viewer.html")
@@ -173,12 +184,32 @@ def find_sibling(folder: Path, exts: tuple[str, ...]) -> Path | None:
     return None
 
 
+def find_transcript(folder: Path) -> Path | None:
+    """``transcript.json`` da pasta (D3) ou ``NOME.json`` da gravação."""
+    p = Path(folder) / TRANSCRIPT_NAME
+    return p if p.is_file() else find_sibling(folder, (".json",))
+
+
+def video_duration(video: Path | None) -> float | None:
+    """Duração pelo ffprobe, para a linha do tempo de gravação sem transcrição."""
+    if not video or not shutil.which("ffprobe"):
+        return None
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=nw=1:nk=1", str(video)],
+            capture_output=True, text=True, timeout=20, check=False).stdout
+        return float(out.strip()) or None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 def build_data(folder: Path, transcript: Path | None = None, video: Path | None = None) -> dict:
     folder = Path(folder)
     if not (folder / INDEX_NAME).is_file():
         raise FileNotFoundError(f"{folder / INDEX_NAME} não existe")
     evs = events(folder)
-    tpath = transcript or find_sibling(folder, (".json",))
+    tpath = transcript or find_transcript(folder)
     response = json.loads(Path(tpath).read_text()) if tpath else None
     phr = phrases(response)
     assign(phr, [e["t"] for e in evs])
@@ -186,6 +217,8 @@ def build_data(folder: Path, transcript: Path | None = None, video: Path | None 
     duration = None
     if response:
         duration = (response.get("metadata") or {}).get("duration")
+    if not duration:
+        duration = video_duration(vpath)
     return {
         "name": _recording_name(folder),
         "events": evs,
@@ -220,6 +253,99 @@ def write(folder: Path, data: dict, out: Path | None = None) -> Path:
 
 
 # --------------------------------------------------------------------------
+# Servidor local (--servir)
+
+
+def make_server(folder: Path, page: Path, video: Path | None, port: int = 0) -> ThreadingHTTPServer:
+    """Servidor em 127.0.0.1 que entrega só a página, os arquivos da pasta da
+    gravação e o vídeo dela (com ``Range``, para o vídeo pular de ponto).
+
+    A raiz é a pasta comum à pasta das imagens e ao vídeo, para que os caminhos
+    relativos da página (``../../NOME.mkv``) valham também por HTTP; o resto
+    dessa raiz (outras gravações) responde 404.
+    """
+    folder = Path(folder).resolve()
+    page = Path(page).resolve()
+    video = Path(video).resolve() if video else None
+    allowed_dirs = [folder, page.parent]
+    allowed_files = {page} | ({video} if video else set())
+    root = Path(os.path.commonpath([folder, page.parent] + ([video.parent] if video else [])))
+
+    class Handler(SimpleHTTPRequestHandler):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, directory=str(root), **kw)
+
+        def log_message(self, fmt, *args):  # silencioso: só erros vão ao stderr
+            pass
+
+        def _target(self) -> Path | None:
+            p = Path(self.translate_path(self.path)).resolve()
+            if p in allowed_files or (p.is_file() and any(d == p.parent for d in allowed_dirs)):
+                return p
+            return None
+
+        def send_head(self):
+            p = self._target()
+            if p is None or not p.is_file():
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return None
+            size = p.stat().st_size
+            ctype = self.guess_type(str(p))
+            if p.suffix == ".mkv":
+                ctype = "video/x-matroska"
+            rng = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", "").strip())
+            f = open(p, "rb")
+            if rng and (rng.group(1) or rng.group(2)):
+                a, b = rng.groups()
+                if a:
+                    start, end = int(a), min(int(b) if b else size - 1, size - 1)
+                else:
+                    start, end = max(size - int(b), 0), size - 1
+                if start >= size or start > end:
+                    f.close()
+                    self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.end_headers()
+                    return None
+                f.seek(start)
+                self.send_response(HTTPStatus.PARTIAL_CONTENT)
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+                length = end - start + 1
+            else:
+                self.send_response(HTTPStatus.OK)
+                length = size
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(length))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self._left = length
+            return f
+
+        def copyfile(self, source, outputfile):
+            left = getattr(self, "_left", None)
+            while left is None or left > 0:
+                buf = source.read(65536 if left is None else min(65536, left))
+                if not buf:
+                    break
+                try:
+                    outputfile.write(buf)
+                except (BrokenPipeError, ConnectionResetError):
+                    break
+                if left is not None:
+                    left -= len(buf)
+
+        def list_directory(self, path):
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return None
+
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv.page_url = "http://127.0.0.1:%d/%s" % (
+        srv.server_address[1], "/".join(page.relative_to(root).parts))
+    return srv
+
+
+# --------------------------------------------------------------------------
 # CLI
 
 
@@ -231,10 +357,14 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("pasta", type=Path,
                     help="pasta das imagens (frames/NOME), com index.json; "
                          "ou o vídeo NOME.mkv (usa frames/NOME ao lado)")
-    ap.add_argument("--transcricao", type=Path, help="JSON do Deepgram (padrão: NOME.json ao lado do vídeo)")
+    ap.add_argument("--transcricao", type=Path,
+                    help="JSON do Deepgram (padrão: transcript.json da pasta ou NOME.json ao lado do vídeo)")
     ap.add_argument("--video", type=Path, help="vídeo da gravação (padrão: NOME.mkv ao lado)")
     ap.add_argument("--saida", type=Path, help=f"arquivo HTML (padrão: <pasta>/{OUT_NAME})")
     ap.add_argument("--nao-abrir", action="store_true", help="só gera o HTML, sem abrir o navegador")
+    ap.add_argument("--servir", nargs="?", type=int, const=0, metavar="PORTA",
+                    help="serve a página em http://127.0.0.1 (porta livre, ou PORTA) até Ctrl+C, "
+                         "em vez de abrir por file://")
     return ap
 
 
@@ -258,6 +388,23 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{out}: {len(data['events'])} eventos ({n_img} com imagem), "
           f"{len(data['phrases'])} frases" + ("" if data["transcript"] else " (sem transcrição)")
           + ("" if data["video"] else ", sem vídeo"))
+    if args.servir is not None:
+        video = Path(data["video_abs"]) if data["video_abs"] else None
+        try:
+            srv = make_server(folder, out, video, args.servir)
+        except OSError as exc:
+            print(f"mr-view: não consegui abrir a porta: {exc}", file=sys.stderr)
+            return 2
+        print(f"servindo em {srv.page_url} (Ctrl+C encerra)", flush=True)
+        if not args.nao_abrir:
+            webbrowser.open(srv.page_url)
+        try:
+            srv.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            srv.server_close()
+        return 0
     if not args.nao_abrir:
         webbrowser.open(out.resolve().as_uri())
     return 0
