@@ -68,6 +68,14 @@ class _FakeNotifier:
 class _FakeRecorder:
     is_recording = False
     is_finalizing = False
+    capture_failed = False
+
+    def __init__(self):
+        self.cursor_calls = []
+
+    def set_show_cursor(self, show):
+        self.cursor_calls.append(show)
+        return True
 
     def start(self, path):
         self.is_recording = True
@@ -100,9 +108,16 @@ class _FakeRecorder:
 class _FakeTray:
     built = 0
 
-    def __init__(self, on_pause, on_resume, on_stop, on_discard):
+    def __init__(self, on_pause, on_resume, on_stop, on_discard,
+                 on_cursor=None):
         type(self).built += 1
         self.active = False
+        self.on_cursor = on_cursor
+        self.cursor = None
+        self.ticks = []
+
+    def configure_cursor(self, show_cursor, switchable):
+        self.cursor = (show_cursor, switchable)
 
     def show(self):
         self.active = True
@@ -110,8 +125,8 @@ class _FakeTray:
     def close(self):
         self.active = False
 
-    def update_time(self, seconds):
-        pass
+    def update_time(self, seconds, failed=False):
+        self.ticks.append((seconds, failed))
 
 
 def _controller():
@@ -179,12 +194,80 @@ def test_discarded_recording_shows_no_saving_notice():
     _with_fake_tray(run)
 
 
-def test_tray_does_not_put_the_timer_in_the_panel():
-    """The timer lives in the menu only; the panel shows the icon alone."""
-    src = Path(__file__).resolve().parents[1].joinpath(
-        "meeting_recorder", "tray_indicator.py").read_text()
-    assert "ind.set_label(" not in src, \
-        "tray sets a panel label again"
+def _with_glib(fn):
+    """Give the controller a GLib to schedule its tick on, even where gi is
+    missing (CI): without it, _show_widget() shows no controls at all."""
+    try:
+        from gi.repository import GLib  # noqa: F401
+        return fn()
+    except Exception:
+        pass
+    names = ("gi", "gi.repository")
+    saved = {n: sys.modules.get(n) for n in names}
+    gi = types.ModuleType("gi")
+    repo = types.ModuleType("gi.repository")
+    repo.GLib = types.SimpleNamespace(timeout_add=lambda ms, cb: 1,
+                                      source_remove=lambda sid: True)
+    gi.repository = repo
+    sys.modules["gi"], sys.modules["gi.repository"] = gi, repo
+    try:
+        return fn()
+    finally:
+        for n, m in saved.items():
+            if m is None:
+                sys.modules.pop(n, None)
+            else:
+                sys.modules[n] = m
+
+
+def test_tick_tells_the_tray_whether_the_capture_is_alive():
+    """The clock keeps counting after ffmpeg dies; the tray must still know."""
+    def run():
+        c = _controller()
+        c.start_manual()
+        assert c._tick_widget() is True
+        c.recorder.capture_failed = True
+        c._tick_widget()
+        assert c._tray.ticks == [(120.0, False), (120.0, True)]
+        c.stop_manual()
+        assert c._tick_widget() is False      # stops the GLib timer
+    _with_glib(lambda: _with_fake_tray(run))
+
+
+def test_cursor_item_starts_from_the_config_every_recording():
+    def run():
+        c = _controller()
+        c.cfg.show_cursor = False
+        c.start_manual()
+        # record_screen is off in _controller(): no video, nothing to switch.
+        assert c._tray.cursor == (False, False)
+        c.stop_manual()
+        c.cfg.show_cursor = True
+        c.cfg.record_screen = True
+        import os
+        prev = os.environ.get("MEETING_RECORDER_CAPTURE")
+        os.environ["MEETING_RECORDER_CAPTURE"] = "x11"
+        try:
+            c.start_manual()
+            assert c._tray.cursor == (True, True)
+            c.stop_manual()
+        finally:
+            if prev is None:
+                os.environ.pop("MEETING_RECORDER_CAPTURE", None)
+            else:
+                os.environ["MEETING_RECORDER_CAPTURE"] = prev
+    _with_glib(lambda: _with_fake_tray(run))
+
+
+def test_cursor_switch_reaches_the_recorder_only_while_recording():
+    def run():
+        c = _controller()
+        c.start_manual()
+        c._tray.on_cursor(False)
+        c.stop_manual()
+        c._tray.on_cursor(True)               # stale click after stopping
+        assert c.recorder.cursor_calls == [False]
+    _with_fake_tray(run)
 
 
 def test_discard_stops_without_saving():

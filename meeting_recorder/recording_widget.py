@@ -16,6 +16,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
+from .indicator_state import fmt_elapsed as _fmt  # noqa: E402,F401
 from .utils import LOG
 
 _CSS = b"""
@@ -31,11 +32,6 @@ _CSS = b"""
 _MARGIN = 16
 
 
-def _fmt(seconds: float) -> str:
-    s = int(seconds)
-    h, rem = divmod(s, 3600)
-    m, s = divmod(rem, 60)
-    return f"{h:d}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
 
 
 class DiscardConfirm:

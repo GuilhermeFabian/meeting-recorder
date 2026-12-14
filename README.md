@@ -97,18 +97,26 @@ Once installed there's nothing to do — join a call and answer the popup. Recor
 
 ### Tray controls
 
-While recording, an icon appears in the top bar — just the icon, with no timer beside it. Click it
-for:
+While recording, the top bar shows a red dot and the elapsed time (`07:42`, `1:05:09` past an
+hour). The dot blinks by shape, filled and hollow, once a second; with the desktop's animations
+turned off it stays filled. Paused, it turns into amber pause bars and the time stops. If the
+capture itself dies (ffmpeg crashed, device gone), it shows an alert triangle and **Falhou** instead
+of the time, so the bar never claims a recording that isn't happening. Click it for:
 
-- **● Recording — 01:23** — live timer
-- **Pause / Resume**
-- **Stop & Save**
-- **Stop & Discard…** — stop without saving anything (asks to confirm first)
+- **Pausar / Continuar**
+- **Parar e salvar** — stop and save; the indicator goes away
+- **Mostrar cursor na gravação** — check box: whether the mouse pointer is drawn into the video,
+  for this recording only (it starts from `show_cursor` every time). Only the video changes; the
+  pointer on your screen stays put. On X11 switching it starts a new segment, like pause, so there
+  is a cut of a few frames; on Wayland it is fixed for the session and the item is disabled.
+
+Discarding a recording is in the floating pill only (used when the top-bar indicator can't be
+created).
 
 **Pause excludes paused time.** Record for 20 minutes but pause from 10:00–15:00 and the saved file
 is **15 minutes** — the paused span never reaches the file.
 
-There's no "recording started" notification; the tray icon already shows it. When you stop, audio is
+There's no "recording started" notification; the top bar already shows it. When you stop, audio is
 balanced in the background — you'll see **"Saving recording…"** until it's done (a few minutes for an
 hour-long call), then **"Recording saved"** with a **📁 Open Folder** button.
 
