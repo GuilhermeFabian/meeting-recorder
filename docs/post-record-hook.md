@@ -18,6 +18,15 @@ usuário, por serem curtas demais) ou que falharam ao finalizar não disparam na
   `WARNING` no log (`journalctl --user -u meeting-recorder`). A gravação já está salva.
 - `[]` (padrão) desliga o hook.
 
+O `mr-postprocess` (transcrição, imagens por evento e visualizador; ver
+`postprocess/README.md`) vem no deb do fork: `./packaging/build-deb.sh` gera
+`dist/meeting-recorder_<versão>+ind.<data do commit>.<sha7>_all.deb`, com o app,
+o pacote `mr_postprocess`, os comandos `mr-postprocess`, `mr-transcribe`,
+`mr-extract` e `mr-view` em `/usr/bin` e o `python3-numpy` em `Depends`. A
+versão fica acima da 0.3.5 do upstream e de todo deb anterior do fork, então
+`sudo apt install ./dist/<deb>` instala por cima, sem downgrade. Para voltar ao
+pacote do upstream: `sudo apt install --allow-downgrades <deb 0.3.5>`.
+
 ## Comando que sobrevive ao reinício do serviço
 
 O serviço `meeting-recorder` usa o `KillMode` padrão do systemd: ao parar ou

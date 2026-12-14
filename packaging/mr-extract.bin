@@ -1,0 +1,7 @@
+#!/usr/bin/python3
+"""Console entry point installed as /usr/bin/mr-extract."""
+import sys
+
+from mr_postprocess.extract import main
+
+sys.exit(main())

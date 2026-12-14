@@ -5,6 +5,7 @@
 export DH_VERBOSE = 1
 PKGDIR = debian/meeting-recorder
 SITE   = $(PKGDIR)/usr/lib/python3/dist-packages/meeting_recorder
+POST_SITE = $(PKGDIR)/usr/lib/python3/dist-packages/mr_postprocess
 
 %:
 	dh $@
@@ -19,6 +20,11 @@ override_dh_auto_install:
 	install -m 644 meeting_recorder/*.py $(SITE)/
 	install -m 644 meeting_recorder/default_config.json $(SITE)/
 	install -D -m 755 packaging/meeting-recorder.bin $(PKGDIR)/usr/bin/meeting-recorder
+	install -d $(POST_SITE)
+	install -m 644 postprocess/mr_postprocess/*.py postprocess/mr_postprocess/viewer.html $(POST_SITE)/
+	for cmd in mr-postprocess mr-transcribe mr-extract mr-view; do \
+	    install -D -m 755 packaging/$$cmd.bin $(PKGDIR)/usr/bin/$$cmd; \
+	done
 	install -D -m 644 packaging/meeting-recorder.service \
 	    $(PKGDIR)/usr/lib/systemd/user/meeting-recorder.service
 	install -D -m 644 packaging/meeting-recorder-settings.desktop \

@@ -1,0 +1,7 @@
+#!/usr/bin/python3
+"""Console entry point installed as /usr/bin/mr-postprocess."""
+import sys
+
+from mr_postprocess.pipeline import main
+
+sys.exit(main())

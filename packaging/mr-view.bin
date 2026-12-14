@@ -1,0 +1,7 @@
+#!/usr/bin/python3
+"""Console entry point installed as /usr/bin/mr-view."""
+import sys
+
+from mr_postprocess.view import main
+
+sys.exit(main())
