@@ -17,6 +17,8 @@ jobs:
   release:
     name: Build and publish
     runs-on: ubuntu-latest
+    # release + apt-repo's publish (5 + 5) stay within the 10 min ceiling (IND-304).
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
 

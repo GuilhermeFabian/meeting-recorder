@@ -3,13 +3,26 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ["**/*.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**/*.md", "docs/**"]
   workflow_dispatch:
 
+# A newer push to the same PR supersedes the older run; on main every merge
+# still gets its own run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Every job has a hard ceiling (IND-304: a run may not exceed 10 min). The jobs
+# run in parallel and each takes 10 s to ~2 min today.
 jobs:
+  # The app and mr-postprocess tests share one job: GitHub bills each job
+  # rounded up to the minute, and the app tests alone take ~10 s.
   test:
     name: Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
 
@@ -21,26 +34,21 @@ jobs:
       - name: Byte-compile all modules
         run: python3 -m compileall -q meeting_recorder
 
-  postprocess:
-    name: Tests (mr-postprocess)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
       # mr-transcribe is stdlib only; mr-extract needs numpy. The end-to-end
       # tests need ffmpeg to build test videos.
       - name: Install ffmpeg and numpy
         run: sudo apt-get update && sudo apt-get install -y ffmpeg python3-numpy
 
-      - name: Run tests
+      - name: Run tests (mr-postprocess)
         run: python3 postprocess/tests/run_tests.py
 
-      - name: Byte-compile
+      - name: Byte-compile mr-postprocess
         run: python3 -m compileall -q postprocess/mr_postprocess
 
   package:
     name: Build .deb
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
 
@@ -74,6 +82,7 @@ jobs:
   source-package:
     name: Build source package (debian/)
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
 

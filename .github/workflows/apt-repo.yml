@@ -42,6 +42,8 @@ jobs:
   publish:
     name: Build and publish APT repo
     runs-on: ubuntu-latest
+    # Runs after release.yml's 5 min job: 5 + 5 within the 10 min ceiling (IND-304).
+    timeout-minutes: 5
     steps:
       - name: Work out the tag
         id: tag
