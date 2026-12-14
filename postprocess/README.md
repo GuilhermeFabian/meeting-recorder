@@ -84,6 +84,7 @@ Sem instalar nada, pelo wrapper do checkout:
 
 ```sh
 ln -s "$PWD/postprocess/bin/mr-transcribe" ~/.local/bin/mr-transcribe
+ln -s "$PWD/postprocess/bin/mr-view" ~/.local/bin/mr-view
 ```
 
 No `~/.config/meeting-recorder/config.json`, com o hook da IND-1216. O
@@ -193,6 +194,52 @@ Pendências conhecidas:
 
 Desfazer: apagar a pasta `frames/<nome>`; o vídeo nunca é alterado.
 
+## `mr-view`: imagens por evento com a transcrição
+
+```sh
+mr-view ~/Videos/MeetingRecorder/frames/Chrome_2026-12-08_11-02-36
+mr-view ~/Videos/MeetingRecorder/Chrome_2026-12-08_11-02-36.mkv   # mesmo efeito
+```
+
+Lê o `index.json` da pasta de imagens (saída do extrator) e a transcrição da
+mesma gravação, grava `visualizador.html` na pasta das imagens e o abre no
+navegador (`--nao-abrir` só grava). A página é estática, com os dados
+embutidos: abre direto do disco, sem servidor e sem rede. Imagens e vídeo vão
+por caminho relativo; depois de mover a pasta da gravação inteira, a página
+continua funcionando. Para refazer depois de uma transcrição nova, rode de novo.
+
+Arquivos procurados (o nome da pasta é o nome da gravação), no padrão do
+MeetingRecorder: a transcrição em `transcript.json` na pasta das imagens
+(contrato D3) ou `NOME.json`, e o vídeo `NOME.mkv`, na pasta das imagens ou
+duas pastas acima (`--transcricao` e `--video` mudam isso). Sem transcrição, a
+página mostra só os eventos, e a duração vem do vídeo (`ffprobe`); sem vídeo, o
+botão Vídeo avisa.
+
+`--servir [PORTA]` serve a mesma página em `http://127.0.0.1` (porta livre por
+padrão) até `Ctrl+C`. O servidor entrega só a página, os arquivos da pasta da
+gravação e o vídeo dela (com `Range`, para pular de ponto); outras gravações e
+listagens de pasta dão 404.
+
+Na página (desenho no documento `ux` da IND-1224):
+
+- À esquerda, a imagem do evento; à direita, uma seção por evento (miniatura,
+  hora, tipo, número de falas) seguida das falas dele, agrupadas por falante.
+  Cada frase pertence ao último evento com `before_t` até o início dela. Só o
+  evento atual fica destacado; ao navegar, só a lista rola, nunca a página.
+- `→`/`←` próximo/anterior evento, `Home`/`End`; clique numa linha de evento
+  ou numa frase vai à imagem daquele momento; `#e=N` no endereço abre no
+  evento N.
+- `Espaço` alterna as imagens de antes e de depois da mudança (`A`/`D`); a
+  região alterada fica com borda vermelha (`R` liga/desliga). Clique na imagem
+  ou `Z` amplia em tamanho real; `Esc` volta.
+- Linha do tempo com eixo de horas, prévia da imagem ao passar o mouse, marcas
+  da busca; com o foco nela, `←`/`→` andam 1 evento e `PageUp`/`PageDown`, 10.
+- `/` busca (sem diferenciar acento nem maiúscula), `Enter`/`Shift+Enter` ou
+  ↑ ↓ percorrem as ocorrências e vão às imagens; `Esc` limpa.
+- `V` abre o vídeo 2 s antes do evento; se o navegador não tocar o arquivo, a
+  janela mostra o comando `mpv --start=...` para abrir num player. `?` lista
+  os atalhos.
+
 ## Testes
 
 ```sh
@@ -203,3 +250,5 @@ Sem rede e sem chave: um servidor local faz o papel do Deepgram e os vídeos de
 teste são gerados pelo ffmpeg. O do `mr-extract` é uma tela sintética de 40 s
 com câmera, hover, diálogo, rolagem de 80 px, controle flutuante e troca de
 página; o modo `--prototipo` é comparado com uma cópia literal do protótipo.
+Os testes do `mr-view` usam uma gravação sintética (as reais são reuniões com
+clientes e não entram no repositório).

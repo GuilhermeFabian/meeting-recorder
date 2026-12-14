@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__MR_TITLE__ · visualizador</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --ink: #1d2330; --muted: #5d6676; --line: #dde1e7;
+    --accent: #2457c5; --box: #e0352b; --cur: #fff6d1; --curbar: #d99a00; --hit: #ffd84d;
+    --s0: #2457c5; --s1: #b5470f; --s2: #1f7a4d; --s3: #7a3fb0; --s4: #a3264a; --s5: #3f6b7a;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink);
+         background: var(--bg); display: flex; flex-direction: column; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 14px;
+           background: var(--panel); border-bottom: 1px solid var(--line); }
+  .ttl { display: flex; flex-direction: column; min-width: 0; margin-right: 6px; }
+  .ttl h1 { font-size: 15px; margin: 0; font-weight: 600; white-space: nowrap; }
+  .ttl small { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .spacer { flex: 1; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+           border-radius: 6px; padding: 4px 12px; cursor: pointer; min-height: 36px; }
+  button:hover { border-color: #b9c0cb; }
+  button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  button:disabled { opacity: .45; cursor: default; }
+  .seg { display: inline-flex; align-items: stretch; }
+  .seg > * { border-radius: 0; }
+  .seg > :first-child { border-radius: 6px 0 0 6px; }
+  .seg > :last-child { border-radius: 0 6px 6px 0; }
+  .seg > * + * { margin-left: -1px; }
+  .seg .pos { display: flex; align-items: center; padding: 0 12px; border: 1px solid var(--line); background: var(--panel);
+              font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+  .pos b { color: var(--ink); }
+  .seg .t { font-variant-numeric: tabular-nums; font-size: 12px; opacity: .8; margin-left: 4px; }
+  kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px;
+        border-radius: 4px; padding: 0 4px; background: #fafbfc; }
+  main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 34%); min-height: 0; }
+  .stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px 16px; gap: 10px; }
+  .meta { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; color: var(--muted); }
+  .meta .tm { font-size: 20px; color: var(--ink); font-variant-numeric: tabular-nums; font-weight: 600; }
+  .figure { flex: 1; min-height: 0; display: flex; align-items: flex-start; justify-content: center; }
+  .frame { position: relative; display: inline-block; max-width: 100%; line-height: 0;
+           overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.18); background: #000; cursor: zoom-in; border-radius: 4px; }
+  .frame img { display: block; max-width: 100%; max-height: calc(100vh - 230px); object-fit: contain; }
+  .figure.zoom { overflow: auto; display: block; }
+  .figure.zoom .frame { max-width: none; cursor: zoom-out; }
+  .figure.zoom .frame img { max-width: none; max-height: none; width: 1920px; }
+  .box { position: absolute; border: 3px solid var(--box); box-shadow: 0 0 0 9999px rgba(0,0,0,.22);
+         pointer-events: none; border-radius: 2px; }
+  .box.hidden { display: none; }
+  .which { position: absolute; left: 8px; top: 8px; line-height: 1.3; background: rgba(0,0,0,.72); color: #fff;
+           font-size: 12px; padding: 2px 8px; border-radius: 10px; }
+  .zoomhint { position: absolute; right: 8px; bottom: 8px; line-height: 1.3; background: rgba(0,0,0,.72); color: #fff;
+              font-size: 12px; padding: 2px 8px; border-radius: 10px; }
+  .msg { padding: 56px 40px; line-height: 1.5; color: #fff; text-align: center; max-width: 640px; }
+  .msg b { display: block; font-size: 16px; margin-bottom: 6px; }
+  .msg code { background: rgba(255,255,255,.15); padding: 1px 5px; border-radius: 3px; }
+  .light { background: var(--panel); border: 1px dashed var(--line); color: var(--muted); box-shadow: none; cursor: default; }
+  .light .msg { color: var(--muted); }
+  .light b { color: var(--ink); }
+  .msg kbd { color: var(--ink); }
+  .light code { background: var(--bg); }
+  .tlwrap { flex: none; }
+  .timeline { position: relative; height: 34px; background: var(--panel); border: 1px solid var(--line);
+              border-radius: 6px; cursor: pointer; }
+  .tick { position: absolute; top: 8px; bottom: 8px; width: 2px; margin-left: -1px; background: #9aa3b2; }
+  .tick.cur { background: var(--box); width: 4px; margin-left: -2px; top: 2px; bottom: 2px; border-radius: 2px; }
+  .mark { position: absolute; top: -5px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--hit);
+          border: 1px solid #8a6d00; }
+  .axis { position: relative; height: 16px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .axis span { position: absolute; transform: translateX(-50%); top: 2px; }
+  .axis span:first-child { transform: none; }
+  .tip { position: absolute; bottom: 42px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 4px;
+         border-radius: 6px; font-size: 12px; line-height: 1.3; pointer-events: none; text-align: center; z-index: 5; }
+  .tip img { display: block; width: 160px; height: 100px; object-fit: cover; border-radius: 3px; margin-bottom: 3px; }
+  aside { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
+  .search { display: flex; gap: 6px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .search input { flex: 1; min-width: 0; font: inherit; padding: 7px 10px; border: 1px solid #c4cad3; border-radius: 6px; min-height: 36px; }
+  .search input:disabled { background: var(--bg); }
+  .search .count { color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .search .navs button { min-height: 36px; padding: 2px 10px; }
+  .list { flex: 1; overflow-y: auto; padding: 0 0 40vh; }
+  .sec { border-left: 4px solid transparent; }
+  .sec.cur { background: var(--cur); border-left-color: var(--curbar); }
+  .evrow { display: flex; width: 100%; align-items: center; gap: 10px; text-align: left; border: 0; border-top: 1px solid var(--line);
+           border-radius: 0; background: transparent; padding: 6px 12px; min-height: 44px; color: var(--muted); font-size: 12px; }
+  .evrow:hover { background: rgba(36,87,197,.06); border-color: var(--line); }
+  .evrow img { width: 64px; height: 40px; object-fit: cover; border-radius: 3px; border: 1px solid var(--line); flex: none; background: #000; }
+  .evrow b { color: var(--ink); font-weight: 600; }
+  .evrow .tmr { font-variant-numeric: tabular-nums; }
+  .sec.cur .evrow { color: var(--ink); }
+  .sec.cur .evrow img { outline: 2px solid var(--box); outline-offset: 1px; }
+  .quiet { font-style: italic; }
+  .blk { padding: 4px 12px 8px 16px; }
+  .who { font-size: 12px; font-weight: 600; }
+  .who .at { font-weight: 400; color: var(--muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
+  .ph { cursor: pointer; border-radius: 3px; }
+  .ph:hover { text-decoration: underline; text-decoration-color: #9aa3b2; }
+  .ph.hit { background: var(--hit); }
+  .ph.focus { outline: 2px solid var(--accent); }
+  .note { margin: 10px 12px; padding: 10px 12px; border-radius: 6px; background: var(--bg); color: var(--muted); font-size: 13px; }
+  .note b { color: var(--ink); }
+  .note code { background: #e8ecf1; padding: 1px 4px; border-radius: 3px; }
+  dialog { border: 0; border-radius: 10px; padding: 0; width: min(1100px, 94vw); box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+  dialog::backdrop { background: rgba(0,0,0,.55); }
+  .dlg-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .dlg-body { padding: 16px; }
+  dialog video { display: block; width: 100%; max-height: 70vh; background: #000; }
+  .ph.hit.focus { background: var(--hit); }
+  .dlg-foot { padding: 8px 12px; font-size: 12px; color: var(--muted); }
+  .dlg-foot code { user-select: all; background: #e8ecf1; padding: 1px 4px; border-radius: 3px; word-break: break-all; }
+  .err { color: #a3264a; }
+  .help { margin: 0; padding: 12px 16px 16px 16px; display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
+  .help dt { text-align: right; }
+  .help dd { margin: 0; }
+  @media (max-width: 860px) {
+    html, body { height: auto; }
+    header { gap: 8px; padding: 8px 10px; }
+    .ttl { flex: 1 1 100%; flex-direction: row; gap: 8px; align-items: baseline; }
+    .help-top { position: absolute; right: 10px; top: 8px; }
+    button { min-height: 44px; }
+    .seg .pos { padding: 0 10px; }
+    .hide-m { display: none; }
+    main { display: block; }
+    .stage { padding: 10px; }
+    .figure { display: block; text-align: center; }
+    .frame img { max-height: 56vh; }
+    .stagectl { display: flex !important; }
+    aside { border-left: 0; border-top: 1px solid var(--line); height: 80vh; }
+    .search input, .search .navs button { min-height: 44px; }
+  }
+  .stagectl { display: none; gap: 8px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<header>
+  <div class="ttl"><h1 id="title"></h1><small id="sub"></small></div>
+  <span class="seg">
+    <button id="prev" aria-label="Evento anterior" title="Evento anterior (←)">←</button>
+    <span class="pos" id="pos" aria-hidden="true"></span>
+    <button id="next" aria-label="Próximo evento" title="Próximo evento (→)">→</button>
+  </span>
+  <span class="seg hide-m" role="group" aria-label="Imagem">
+    <button id="showBefore" title="Imagem antes da mudança (A ou espaço)">Antes<span class="t" id="tb"></span></button>
+    <button id="showAfter" title="Imagem depois da mudança (D ou espaço)">Depois<span class="t" id="ta"></span></button>
+  </span>
+  <button id="toggleBox" class="hide-m" aria-pressed="true" title="Destacar a região alterada (R)">Região</button>
+  <button id="openVideo" class="hide-m" title="Abrir o vídeo neste ponto (V)">▶ Vídeo</button>
+  <span class="spacer"></span>
+  <button id="helpBtn" class="help-top" title="Atalhos (?)" aria-label="Atalhos de teclado">?</button>
+</header>
+<div class="sr" aria-live="polite" id="live"></div>
+<main>
+  <section class="stage">
+    <div class="meta" id="meta"></div>
+    <div class="stagectl">
+      <span class="seg" role="group" aria-label="Imagem">
+        <button id="mBefore">Antes<span class="t" id="mtb"></span></button>
+        <button id="mAfter">Depois<span class="t" id="mta"></span></button>
+      </span>
+      <button id="mBox" aria-pressed="true">Região</button>
+      <button id="mVideo">▶ Vídeo</button>
+    </div>
+    <div class="figure" id="figure"></div>
+    <div class="tlwrap">
+      <div class="timeline" id="timeline" role="slider" tabindex="0" aria-label="Linha do tempo dos eventos"></div>
+      <div class="axis" id="axis"></div>
+    </div>
+  </section>
+  <aside>
+    <div class="search">
+      <input id="q" type="search" placeholder="Buscar na transcrição  /" aria-label="Buscar na transcrição" autocomplete="off">
+      <span class="count" id="count" aria-live="polite"></span>
+      <span class="seg navs" id="navs" hidden>
+        <button id="hitPrev" aria-label="Ocorrência anterior" title="Ocorrência anterior (Shift+Enter)">↑</button>
+        <button id="hitNext" aria-label="Próxima ocorrência" title="Próxima ocorrência (Enter)">↓</button>
+      </span>
+    </div>
+    <div class="list" id="list"></div>
+  </aside>
+</main>
+
+<dialog id="videoDlg">
+  <div class="dlg-head"><b id="videoTitle">Vídeo</b><span class="spacer"></span><button id="closeVideo">Fechar (Esc)</button></div>
+  <div class="dlg-body" id="videoBody"><video id="video" controls preload="none"></video><div id="videoErr" hidden><p class="err"><b>Não consegui abrir o vídeo aqui.</b></p><p>O arquivo pode ter sido movido ou o navegador não toca este formato.</p></div></div>
+  <div class="dlg-foot" id="videoFoot"></div>
+</dialog>
+<dialog id="helpDlg">
+  <div class="dlg-head"><b>Atalhos de teclado</b><span class="spacer"></span><button id="closeHelp">Fechar (Esc)</button></div>
+  <dl class="help">
+    <dt><kbd>→</kbd> <kbd>←</kbd></dt><dd>Próximo / evento anterior</dd>
+    <dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>Primeiro / último evento</dd>
+    <dt><kbd>Espaço</kbd></dt><dd>Alterna entre antes e depois</dd>
+    <dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>Mostra antes / depois</dd>
+    <dt><kbd>R</kbd></dt><dd>Liga e desliga o destaque da região alterada</dd>
+    <dt><kbd>Z</kbd></dt><dd>Amplia a imagem em tamanho real (ou clique nela). <kbd>Esc</kbd> volta</dd>
+    <dt><kbd>V</kbd></dt><dd>Abre o vídeo no instante do evento</dd>
+    <dt><kbd>/</kbd></dt><dd>Busca na transcrição. <kbd>Enter</kbd> / <kbd>Shift+Enter</kbd>: próxima / anterior. <kbd>Esc</kbd> limpa</dd>
+    <dt>Clique</dt><dd>Numa frase ou num evento da lista: vai à imagem daquele momento</dd>
+  </dl>
+</dialog>
+
+<script>
+"use strict";
+const DATA = /*__MR_DATA__*/null;
+// Imagens e vídeo por caminho relativo à pasta da gravação (abre por file://).
+const IMG = (n) => n.split("/").map(encodeURIComponent).join("/");
+const $ = (id) => document.getElementById(id);
+const EV = DATA.events, PH = DATA.phrases;
+const N = EV.length, BASE = 0, TOTAL = N;
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const state = { k: 0, which: "after", box: true, zoom: false, hits: [], hit: -1 };
+
+function hms(t) {
+  t = Math.max(0, Math.floor(t));
+  const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60;
+  return [h, m, s].map((v) => String(v).padStart(2, "0")).join(":");
+}
+const fold = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const spkColor = (s) => `var(--s${s % 6})`;
+const spkName = (s) => `Falante ${s + 1}`;
+const KIND = { page: "tela inteira", local: "região", scroll: "região" };
+const kind = (e) => esc(KIND[e.type] || e.type || "região") + (e.scroll || e.type === "scroll" ? " · rolagem" : "");
+const MES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+function humanTitle(name) {
+  const m = /(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})/.exec(name);
+  return m ? `Reunião de ${+m[3]} ${MES[+m[2] - 1]} ${m[1]}, ${m[4]}:${m[5]}` : name;
+}
+const nPh = (k) => PH.filter((p) => p.ev === k).length;
+const falas = (n) => n === 0 ? "sem falas" : `${n} ${n === 1 ? "fala" : "falas"}`;
+
+// ---------- lista: eventos com as falas de cada um ----------
+const secs = [], spans = [];
+function buildList() {
+  const box = $("list");
+  if (!PH.length) {
+    box.insertAdjacentHTML("beforeend", DATA.transcript
+      ? `<div class="note"><b>A transcrição não tem falas.</b> A lista mostra só os eventos.</div>`
+      : `<div class="note"><b>Sem transcrição para esta gravação.</b> A lista mostra só os eventos. Para transcrever: <code>mr-transcribe ${esc(DATA.name)}.mkv</code> e depois <code>mr-view</code> de novo.</div>`);
+    $("q").disabled = true;
+    $("q").placeholder = "Busca indisponível sem transcrição";
+  }
+  if (!N) {
+    box.insertAdjacentHTML("beforeend", `<div class="note"><b>Nenhuma mudança de tela detectada.</b> Abaixo, a transcrição completa.</div>`);
+    const sec = document.createElement("div");
+    sec.className = "sec";
+    addPhrases(sec, PH.map((p, i) => [p, i]));
+    box.append(sec);
+    return;
+  }
+  EV.forEach((e, k) => {
+    const sec = document.createElement("section");
+    sec.className = "sec";
+    sec.dataset.ev = k;
+    const n = nPh(k);
+    const b = document.createElement("button");
+    b.className = "evrow";
+    const th = e.after || e.before;
+    b.innerHTML = `${th ? `<img alt="" loading="lazy" src="${IMG(th)}">` : `<img alt="">`}<span><b>Evento ${BASE + k + 1}</b> · <span class="tmr">${hms(e.at)}</span> · ${kind(e)}${PH.length ? ` · <span class="${n ? "" : "quiet"}">${falas(n)}</span>` : ""}</span>`;
+    b.onclick = () => go(k, { scroll: false });
+    sec.append(b);
+    addPhrases(sec, PH.map((p, i) => [p, i]).filter(([p]) => p.ev === k));
+    secs.push(sec);
+    box.append(sec);
+  });
+  box.addEventListener("click", (e) => {
+    const sp = e.target.closest(".ph");
+    if (!sp || !N) return;
+    focusSpan(sp);
+    go(PH[+sp.dataset.i].ev, { scroll: false });
+  });
+}
+function addPhrases(sec, items) {
+  let blk = null, last = null;
+  for (const [p, i] of items) {
+    if (!last || last.spk !== p.spk) {
+      blk = document.createElement("div");
+      blk.className = "blk";
+      blk.innerHTML = `<div class="who" style="color:${spkColor(p.spk)}">${spkName(p.spk)}<span class="at">${hms(p.s)}</span></div>`;
+      sec.append(blk);
+    } else blk.append(" ");
+    const sp = document.createElement("span");
+    sp.className = "ph";
+    sp.dataset.i = i;
+    sp.textContent = p.text;
+    sp.title = `${hms(p.s)} · ir à imagem deste momento`;
+    blk.append(sp);
+    spans[i] = sp;
+    last = p;
+  }
+}
+function focusSpan(sp) {
+  document.querySelectorAll(".ph.focus").forEach((x) => x.classList.remove("focus"));
+  if (sp) sp.classList.add("focus");
+}
+
+// ---------- imagem ----------
+function renderStage() {
+  const e = EV[state.k];
+  const img = state.which === "before" ? e.before : e.after;
+  const fig = $("figure");
+  fig.textContent = "";
+  fig.classList.toggle("zoom", state.zoom);
+  const frame = document.createElement("div");
+  frame.className = "frame";
+  const missing = (title) => { frame.className = "frame"; frame.innerHTML =
+    `<div class="msg"><b>${title}</b>Procurei <code>${esc(img || "—")}</code> na pasta da gravação. Use <kbd>Espaço</kbd> para ver a outra imagem ou <kbd>V</kbd> para abrir o vídeo neste ponto.</div>`; };
+  if (img) {
+    const im = document.createElement("img");
+    im.src = IMG(img);
+    im.alt = `Tela no evento ${BASE + state.k + 1}, ${state.which === "before" ? "antes" : "depois"} da mudança, ${hms(state.which === "before" ? e.t : e.at)}`;
+    im.onerror = () => missing("Imagem não encontrada");
+    frame.append(im);
+    if (e.box) {
+      const b = document.createElement("div");
+      b.className = "box" + (state.box ? "" : " hidden");
+      const [x0, y0, x1, y1] = e.box;
+      Object.assign(b.style, { left: x0 * 100 + "%", top: y0 * 100 + "%", width: (x1 - x0) * 100 + "%", height: (y1 - y0) * 100 + "%" });
+      frame.append(b);
+    }
+    const tag = document.createElement("div");
+    tag.className = "which";
+    tag.textContent = state.which === "before" ? `Antes · ${hms(e.t)}` : `Depois · ${hms(e.at)}`;
+    frame.append(tag);
+    const zh = document.createElement("div");
+    zh.className = "zoomhint";
+    zh.textContent = state.zoom ? "Tamanho real · Esc volta" : "Clique ou Z para ampliar";
+    frame.append(zh);
+    frame.onclick = () => { state.zoom = !state.zoom; renderStage(); };
+  } else missing(img ? "Imagem não encontrada" : `Este evento não tem imagem ${state.which === "before" ? "de antes" : "de depois"}`);
+  fig.append(frame);
+  for (const [b, a] of [["showBefore", "showAfter"], ["mBefore", "mAfter"]]) {
+    $(b).setAttribute("aria-pressed", state.which === "before");
+    $(a).setAttribute("aria-pressed", state.which === "after");
+  }
+  $("toggleBox").setAttribute("aria-pressed", state.box);
+  $("mBox").setAttribute("aria-pressed", state.box);
+}
+
+function renderMeta() {
+  const e = EV[state.k];
+  const n = nPh(state.k);
+  $("pos").innerHTML = `<span>Evento <b>${BASE + state.k + 1}</b> de ${TOTAL}</span>`;
+  $("tb").textContent = $("mtb").textContent = hms(e.t);
+  $("ta").textContent = $("mta").textContent = hms(e.at);
+  $("meta").innerHTML = `<span class="tm">${hms(e.at)}</span><span>${kind(e)}</span>` +
+    (PH.length ? `<span>· ${n ? `${falas(n)} com esta tela` : "sem falas"}</span>` : "");
+  $("prev").disabled = state.k === 0;
+  $("next").disabled = state.k === N - 1;
+  document.querySelectorAll(".tick.cur").forEach((x) => x.classList.remove("cur"));
+  const tk = document.querySelector(`.tick[data-k="${state.k}"]`);
+  if (tk) tk.classList.add("cur");
+  const tl = $("timeline");
+  tl.setAttribute("aria-valuemin", 1); tl.setAttribute("aria-valuemax", TOTAL);
+  tl.setAttribute("aria-valuenow", BASE + state.k + 1);
+  tl.setAttribute("aria-valuetext", `Evento ${BASE + state.k + 1} de ${TOTAL}, ${hms(e.at)}`);
+  $("live").textContent = `Evento ${BASE + state.k + 1} de ${TOTAL}, ${hms(e.at)}` + (PH.length ? `, ${falas(n)}` : "");
+}
+
+function renderList(scroll) {
+  secs.forEach((s, k) => s.classList.toggle("cur", k === state.k));
+  if (scroll && secs[state.k]) scrollList(secs[state.k], 0);
+}
+
+// rola só a lista, nunca a página (no celular a página não pode pular para longe da imagem)
+function scrollList(el, f) {
+  const L = $("list");
+  L.scrollTop += el.getBoundingClientRect().top - L.getBoundingClientRect().top - L.clientHeight * f;
+}
+
+function go(k, { scroll = true, which = "after" } = {}) {
+  if (!N) return;
+  state.k = Math.max(0, Math.min(N - 1, k));
+  state.which = which;
+  state.zoom = false;
+  renderStage(); renderMeta(); renderList(scroll);
+  preload(state.k);
+  history.replaceState(null, "", `#e=${BASE + state.k + 1}`);
+}
+function preload(k) {
+  for (const j of [k - 1, k + 1]) {
+    const e = EV[j];
+    if (!e) continue;
+    for (const src of [e.before, e.after]) if (src) { const im = new Image(); im.src = IMG(src); }
+  }
+}
+
+// ---------- linha do tempo ----------
+const T0 = 0;
+const T1 = Math.max(DATA.duration || 0, ...EV.map((e) => e.at), ...PH.map((p) => p.e), 1);
+const pct = (t) => ((t - T0) / (T1 - T0)) * 100;
+function buildTimeline() {
+  const tl = $("timeline"), ax = $("axis");
+  EV.forEach((e, k) => {
+    const d = document.createElement("div");
+    d.className = "tick"; d.dataset.k = k; d.style.left = pct(e.t) + "%";
+    tl.append(d);
+  });
+  const span = T1 - T0, step = [60, 120, 300, 600, 900, 1800].find((s) => span / s <= 8) || 3600;
+  for (let t = Math.ceil(T0 / step) * step; t <= T1; t += step)
+    ax.insertAdjacentHTML("beforeend", `<span style="left:${pct(t)}%">${hms(t).replace(/^00:/, "")}</span>`);
+  const nearest = (x) => {
+    const r = tl.getBoundingClientRect(), t = T0 + ((x - r.left) / r.width) * (T1 - T0);
+    let best = 0; EV.forEach((e, k) => { if (Math.abs(e.t - t) < Math.abs(EV[best].t - t)) best = k; });
+    return best;
+  };
+  let tip = null;
+  tl.addEventListener("mousemove", (ev) => {
+    const k = nearest(ev.clientX), e = EV[k];
+    if (!tip) { tip = document.createElement("div"); tip.className = "tip"; tl.append(tip); }
+    tip.style.left = pct(e.t) + "%";
+    const th = e.after || e.before;
+    tip.innerHTML = `${th ? `<img alt="" src="${IMG(th)}">` : ""}Evento ${BASE + k + 1} · ${hms(e.at)}`;
+  });
+  tl.addEventListener("mouseleave", () => { if (tip) tip.remove(); tip = null; });
+  tl.addEventListener("click", (ev) => go(nearest(ev.clientX)));
+  tl.addEventListener("keydown", (ev) => {
+    const m = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[ev.key];
+    if (m) { ev.preventDefault(); ev.stopPropagation(); go(state.k + m); }
+  });
+}
+function markHits() {
+  document.querySelectorAll(".mark").forEach((x) => x.remove());
+  const evs = [...new Set(state.hits.map((i) => PH[i].ev))];
+  for (const k of evs) {
+    const d = document.createElement("div"); d.className = "mark"; d.style.left = pct(EV[k].t) + "%";
+    $("timeline").append(d);
+  }
+}
+
+// ---------- busca ----------
+function search() {
+  const raw = $("q").value.trim(), q = fold(raw);
+  state.hits = []; state.hit = -1;
+  spans.forEach((sp, i) => { if (!sp) return; const on = !!q && fold(PH[i].text).includes(q); sp.classList.toggle("hit", on); if (on) state.hits.push(i); });
+  $("count").textContent = !q ? "" : state.hits.length ? `${state.hits.length} ${state.hits.length === 1 ? "ocorrência" : "ocorrências"}` : `Nada encontrado`;
+  $("navs").hidden = !state.hits.length;
+  if (N) markHits();
+}
+function step(dir) {
+  if (!state.hits.length) return;
+  if (state.hit < 0) {
+    const from = state.hits.findIndex((i) => PH[i].ev >= state.k);
+    state.hit = dir > 0 ? (from < 0 ? 0 : from) : (from <= 0 ? state.hits.length - 1 : from - 1);
+  } else state.hit = (state.hit + dir + state.hits.length) % state.hits.length;
+  const i = state.hits[state.hit];
+  if (N) go(PH[i].ev, { scroll: false });
+  focusSpan(spans[i]);
+  scrollList(spans[i], 0.4);
+  $("count").textContent = `${state.hit + 1} de ${state.hits.length}`;
+}
+function clearSearch() { $("q").value = ""; search(); focusSpan(null); }
+
+// ---------- vídeo ----------
+function openVideo() {
+  if (!N) return;
+  const e = EV[state.k], t = Math.max(0, e.t - 2);
+  const v = $("video"), err = $("videoErr");
+  $("videoTitle").textContent = `Vídeo em ${hms(t)}`;
+  const cmd = DATA.video_abs ? `mpv --start=${hms(t)} '${DATA.video_abs.replace(/'/g, "'\\''")}'` : "";
+  $("videoFoot").innerHTML = cmd ? `Para abrir num player: <code></code>` : "";
+  if (cmd) $("videoFoot").querySelector("code").textContent = cmd;
+  const fail = () => { v.hidden = true; err.hidden = false; };
+  err.hidden = true; v.hidden = false;
+  if (!DATA.video) { v.removeAttribute("src"); fail(); $("videoDlg").showModal(); return; }
+  const seek = () => { try { v.currentTime = t; } catch (_) {} v.play().catch(() => {}); };
+  v.onerror = fail;
+  if (v.getAttribute("src") !== IMG(DATA.video)) {
+    v.src = IMG(DATA.video);
+    v.addEventListener("loadedmetadata", seek, { once: true });
+    v.load();
+  } else if (v.error) fail();
+  else if (v.readyState >= 1) seek();
+  else v.addEventListener("loadedmetadata", seek, { once: true });
+  $("videoDlg").showModal();
+}
+$("videoDlg").addEventListener("close", () => $("video").pause());
+
+// ---------- controles ----------
+const setWhich = (w) => { state.which = w; renderStage(); };
+const flip = () => setWhich(state.which === "after" ? "before" : "after");
+const toggleBox = () => { state.box = !state.box; renderStage(); };
+$("prev").onclick = () => go(state.k - 1);
+$("next").onclick = () => go(state.k + 1);
+$("showBefore").onclick = $("mBefore").onclick = () => setWhich("before");
+$("showAfter").onclick = $("mAfter").onclick = () => setWhich("after");
+$("toggleBox").onclick = $("mBox").onclick = toggleBox;
+$("openVideo").onclick = $("mVideo").onclick = openVideo;
+$("closeVideo").onclick = () => $("videoDlg").close();
+$("helpBtn").onclick = () => $("helpDlg").showModal();
+$("closeHelp").onclick = () => $("helpDlg").close();
+$("hitNext").onclick = () => step(1);
+$("hitPrev").onclick = () => step(-1);
+$("q").addEventListener("input", search);
+$("q").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
+  else if (e.key === "Escape") { e.preventDefault(); clearSearch(); $("q").blur(); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (document.querySelector("dialog[open]")) return;
+  const t = e.target;
+  if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+  if (t && t.tagName === "BUTTON" && (e.key === " " || e.key === "Enter")) return;
+  const map = {
+    ArrowRight: () => go(state.k + 1), ArrowLeft: () => go(state.k - 1),
+    Home: () => go(0), End: () => go(N - 1),
+    " ": flip, a: () => setWhich("before"), d: () => setWhich("after"), r: toggleBox,
+    z: () => { state.zoom = !state.zoom; renderStage(); },
+    Escape: () => { if (state.zoom) { state.zoom = false; renderStage(); } },
+    v: openVideo, "/": () => $("q").focus(), "?": () => $("helpDlg").showModal(),
+  };
+  const fn = map[e.key] || map[e.key.toLowerCase && e.key.toLowerCase()];
+  if (fn && (N || e.key === "/" || e.key === "?")) { e.preventDefault(); fn(); }
+});
+
+// ---------- início ----------
+$("title").textContent = humanTitle(DATA.name);
+$("title").title = DATA.name;
+const dur = Math.round((DATA.duration || 0) / 60);
+$("sub").textContent = `${dur ? `${dur} min · ` : ""}${TOTAL} ${TOTAL === 1 ? "evento" : "eventos"}${PH.length ? "" : " · sem transcrição"}`;
+document.title = `${humanTitle(DATA.name)} · visualizador`;
+buildList();
+if (!N) {
+  $("figure").innerHTML = `<div class="frame light"><div class="msg"><b>Nenhuma imagem nesta gravação</b>O extrator não encontrou mudanças de tela. A transcrição está ao lado. Para tentar de novo: <code>mr-extract --force ${esc(DATA.name)}.mkv</code></div></div>`;
+  ["prev", "next", "showBefore", "showAfter", "toggleBox", "openVideo", "mBefore", "mAfter", "mBox", "mVideo"].forEach((id) => ($(id).disabled = true));
+  ["toggleBox", "mBox"].forEach((id) => $(id).setAttribute("aria-pressed", "false"));
+  $("pos").innerHTML = "Sem eventos";
+  $("meta").innerHTML = "";
+  $("timeline").hidden = true;
+} else {
+  buildTimeline();
+  const m = /e=(\d+)/.exec(location.hash);
+  go(m ? +m[1] - 1 - BASE : 0);
+}
+</script>
+</body>
+</html>
