@@ -47,8 +47,12 @@
   .frame { position: relative; display: inline-block; max-width: 100%; line-height: 0;
            overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.18); background: #000; cursor: zoom-in; border-radius: 4px; }
   .frame img { display: block; max-width: 100%; max-height: calc(100vh - 230px); object-fit: contain; }
-  .figure.zoom { overflow: auto; display: block; }
+  /* Ampliada: a imagem rola dentro de .zscroll e as etiquetas ficam presas à área visível (IND-1236). */
+  .figure.zoom { display: block; position: relative; overflow: hidden; }
+  .zscroll { height: 100%; overflow: auto; }
   .figure.zoom .frame { max-width: none; cursor: zoom-out; }
+  .figure.zoom > .which { left: 8px; top: 8px; }
+  .figure.zoom > .zoomhint { right: calc(8px + var(--sbw, 0px)); bottom: calc(8px + var(--sbh, 0px)); cursor: zoom-out; }
   .figure.zoom .frame img { max-width: none; max-height: none; width: 1920px; }
   .box { position: absolute; border: 3px solid var(--box); box-shadow: 0 0 0 9999px rgba(0,0,0,.22);
          pointer-events: none; border-radius: 2px; }
@@ -91,6 +95,7 @@
            border-radius: 0; background: transparent; padding: 6px 12px; min-height: 44px; color: var(--muted); font-size: 12px; }
   .evrow:hover { background: rgba(36,87,197,.06); border-color: var(--line); }
   .evrow img { width: 64px; height: 40px; object-fit: cover; border-radius: 3px; border: 1px solid var(--line); flex: none; background: #000; }
+  img.nothumb { background: #e9ecf1 !important; }
   .evrow b { color: var(--ink); font-weight: 600; }
   .evrow .tmr { font-variant-numeric: tabular-nums; }
   .sec.cur .evrow { color: var(--ink); }
@@ -130,6 +135,7 @@
     .stage { padding: 10px; }
     .figure { display: block; text-align: center; }
     .frame img { max-height: 56vh; }
+    .zscroll { height: auto; max-height: 56vh; }
     .stagectl { display: flex !important; }
     aside { border-left: 0; border-top: 1px solid var(--line); height: 80vh; }
     .search input, .search .navs button { min-height: 44px; }
@@ -210,6 +216,9 @@
 const DATA = /*__MR_DATA__*/null;
 // Imagens e vídeo por caminho relativo à pasta da gravação (abre por file://).
 const IMG = (n) => n.split("/").map(encodeURIComponent).join("/");
+// Miniatura que não carrega vira um retângulo neutro, sem o ícone de imagem quebrada (IND-1236).
+const BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+const noThumb = (im) => { if (im) im.onerror = () => { im.onerror = null; im.classList.add("nothumb"); im.src = BLANK; }; };
 const $ = (id) => document.getElementById(id);
 const EV = DATA.events, PH = DATA.phrases;
 const N = EV.length, BASE = 0, TOTAL = N;
@@ -261,7 +270,8 @@ function buildList() {
     const b = document.createElement("button");
     b.className = "evrow";
     const th = e.after || e.before;
-    b.innerHTML = `${th ? `<img alt="" loading="lazy" src="${IMG(th)}">` : `<img alt="">`}<span><b>Evento ${BASE + k + 1}</b> · <span class="tmr">${hms(e.at)}</span> · ${kind(e)}${PH.length ? ` · <span class="${n ? "" : "quiet"}">${falas(n)}</span>` : ""}</span>`;
+    b.innerHTML = `${th ? `<img alt="" loading="lazy" src="${IMG(th)}">` : `<img alt="" class="nothumb" src="${BLANK}">`}<span><b>Evento ${BASE + k + 1}</b> · <span class="tmr">${hms(e.at)}</span> · ${kind(e)}${PH.length ? ` · <span class="${n ? "" : "quiet"}">${falas(n)}</span>` : ""}</span>`;
+    noThumb(b.querySelector("img"));
     b.onclick = () => go(k, { scroll: false });
     sec.append(b);
     addPhrases(sec, PH.map((p, i) => [p, i]).filter(([p]) => p.ev === k));
@@ -308,7 +318,8 @@ function renderStage() {
   fig.classList.toggle("zoom", state.zoom);
   const frame = document.createElement("div");
   frame.className = "frame";
-  const missing = (title) => { frame.className = "frame"; frame.innerHTML =
+  let labels = [];
+  const missing = (title) => { labels.forEach((l) => l.remove()); frame.className = "frame"; frame.innerHTML =
     `<div class="msg"><b>${title}</b>Procurei <code>${esc(img || "—")}</code> na pasta da gravação. Use <kbd>Espaço</kbd> para ver a outra imagem ou <kbd>V</kbd> para abrir o vídeo neste ponto.</div>`; };
   if (img) {
     const im = document.createElement("img");
@@ -326,14 +337,24 @@ function renderStage() {
     const tag = document.createElement("div");
     tag.className = "which";
     tag.textContent = state.which === "before" ? `Antes · ${hms(e.t)}` : `Depois · ${hms(e.at)}`;
-    frame.append(tag);
     const zh = document.createElement("div");
     zh.className = "zoomhint";
     zh.textContent = state.zoom ? "Tamanho real · Esc volta" : "Clique ou Z para ampliar";
-    frame.append(zh);
-    frame.onclick = () => { state.zoom = !state.zoom; renderStage(); };
+    frame.onclick = zh.onclick = () => { state.zoom = !state.zoom; renderStage(); };
+    labels = [tag, zh];
+    // Na imagem ampliada as etiquetas saem da imagem e ficam presas aos cantos da área visível do palco.
+    if (!state.zoom) frame.append(...labels);
   } else missing(img ? "Imagem não encontrada" : `Este evento não tem imagem ${state.which === "before" ? "de antes" : "de depois"}`);
-  fig.append(frame);
+  if (state.zoom && labels.length && frame.querySelector("img")) {
+    const zs = document.createElement("div");
+    zs.className = "zscroll";
+    zs.append(frame);
+    fig.append(zs, ...labels);
+    const bars = () => { fig.style.setProperty("--sbw", zs.offsetWidth - zs.clientWidth + "px");
+                         fig.style.setProperty("--sbh", zs.offsetHeight - zs.clientHeight + "px"); };
+    bars();
+    frame.querySelector("img").addEventListener("load", bars);
+  } else fig.append(frame);
   for (const [b, a] of [["showBefore", "showAfter"], ["mBefore", "mAfter"]]) {
     $(b).setAttribute("aria-pressed", state.which === "before");
     $(a).setAttribute("aria-pressed", state.which === "after");
@@ -416,6 +437,7 @@ function buildTimeline() {
     tip.style.left = pct(e.t) + "%";
     const th = e.after || e.before;
     tip.innerHTML = `${th ? `<img alt="" src="${IMG(th)}">` : ""}Evento ${BASE + k + 1} · ${hms(e.at)}`;
+    noThumb(tip.querySelector("img"));
   });
   tl.addEventListener("mouseleave", () => { if (tip) tip.remove(); tip = null; });
   tl.addEventListener("click", (ev) => go(nearest(ev.clientX)));
