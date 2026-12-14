@@ -37,6 +37,10 @@ override_dh_auto_install:
 	    $(PKGDIR)/usr/share/icons/hicolor/scalable/apps/meeting-recorder-recording.svg
 	install -D -m 644 packaging/meeting-recorder-paused.svg \
 	    $(PKGDIR)/usr/share/icons/hicolor/scalable/apps/meeting-recorder-paused.svg
+	install -D -m 644 packaging/meeting-recorder-recording-off.svg \
+	    $(PKGDIR)/usr/share/icons/hicolor/scalable/apps/meeting-recorder-recording-off.svg
+	install -D -m 644 packaging/meeting-recorder-failed.svg \
+	    $(PKGDIR)/usr/share/icons/hicolor/scalable/apps/meeting-recorder-failed.svg
 
 override_dh_installman:
 	dh_installman packaging/meeting-recorder.1

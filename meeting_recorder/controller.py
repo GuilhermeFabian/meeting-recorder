@@ -11,7 +11,7 @@ Notifications are kept few, deliberately: the Record/Ignore prompt, a
 result that replaces it (or a failure notice, which would otherwise lose a
 recording silently). Discarding from the tray gets a short "discarded" notice
 instead, so it is clear nothing was saved. Status *during* the call is the
-tray icon's job — anything more is noise. "Saved" carries an Open Folder
+top-bar indicator's job (icon + elapsed time) — anything more is noise. "Saved" carries an Open Folder
 button: a button has to be clicked, so the file manager never appears
 unbidden.
 """
@@ -283,6 +283,11 @@ class Controller:
             return
         try:
             from gi.repository import GLib
+            if self._widget is self._tray:
+                # Each recording starts from the configured cursor default; a
+                # switch from the menu lasts only for that recording.
+                self._tray.configure_cursor(self.cfg.show_cursor,
+                                            self._cursor_switchable())
             self._widget.show()
             self._timer_source = GLib.timeout_add(500, self._tick_widget)
         except Exception:  # pragma: no cover
@@ -306,7 +311,9 @@ class Controller:
                       on_discard=self._on_widget_discard)
         try:
             from .tray_indicator import RecordingTray
-            self._tray = RecordingTray(**kwargs)
+            # The cursor switch is the tray's alone; the pill stays as it was.
+            self._tray = RecordingTray(on_cursor=self._on_widget_cursor,
+                                       **kwargs)
             return self._tray
         except Exception:
             LOG.warning("Tray icon unavailable, falling back to the floating "
@@ -318,11 +325,26 @@ class Controller:
             LOG.debug("recording controls unavailable", exc_info=True)
             return None
 
+    def _cursor_switchable(self) -> bool:
+        """X11 only: on Wayland the cursor is fixed in the portal session, and
+        audio-only recordings have no video to put it in (IND-1246 E3)."""
+        return self.cfg.record_screen and not self._needs_portal()
+
     def _tick_widget(self) -> bool:
         if self.state is not State.RECORDING or self._widget is None:
             return False
-        self._widget.update_time(self.recorder.elapsed())
+        if self._widget is self._tray:
+            # The clock keeps counting even if ffmpeg died, so the tray also
+            # needs to know whether the capture is really alive (E5).
+            self._tray.update_time(self.recorder.elapsed(),
+                                   failed=self.recorder.capture_failed)
+        else:
+            self._widget.update_time(self.recorder.elapsed())
         return True
+
+    def _on_widget_cursor(self, show: bool) -> None:
+        if self.state is State.RECORDING:
+            self.recorder.set_show_cursor(show)
 
     def _on_widget_stop(self) -> None:
         if self.state is State.RECORDING:

@@ -386,3 +386,106 @@ def test_finalize_trims_tail_when_duration_given():
 
 def test_finalize_no_trim_by_default():
     assert "-t " not in " ".join(build_finalize_cmd(_cfg(), LIST, OUT, ["mic"]))
+
+
+# -- cursor switch and capture liveness (IND-1249) --------------------------
+
+class _FakeProc:
+    def __init__(self, *a, **k):
+        self.stdin = None
+        self.alive = True
+
+    def poll(self):
+        return None if self.alive else 1
+
+    def wait(self, timeout=None):
+        self.alive = False
+        return 0
+
+
+def _fake_capture(fn, backend="x11", **cfg_over):
+    """Run fn(recorder, cmds) with Popen faked; cmds = one cfg per segment."""
+    import meeting_recorder.recorder as rec
+
+    cmds = []
+    orig = (rec.subprocess.Popen, rec.resolve_devices, rec.build_ffmpeg_cmd)
+    rec.subprocess.Popen = _FakeProc
+    rec.resolve_devices = lambda cfg, session=None: CaptureDevices(
+        display=":0", video_size="1920x1080", video_x=0, video_y=0,
+        mic_source="mic", monitor_source="mon",
+        video_fifo="/tmp/x.fifo" if backend == "portal" else None)
+    rec.build_ffmpeg_cmd = lambda cfg, out, dev: cmds.append(cfg) or ["true"]
+    orig_pump = rec.Recorder._start_pump
+    rec.Recorder._start_pump = lambda self, part, dev: None
+    prev = os.environ.get("MEETING_RECORDER_CAPTURE")
+    os.environ["MEETING_RECORDER_CAPTURE"] = backend
+    try:
+        fn(rec.Recorder(_cfg(**cfg_over)), cmds)
+    finally:
+        (rec.subprocess.Popen, rec.resolve_devices, rec.build_ffmpeg_cmd) = orig
+        rec.Recorder._start_pump = orig_pump
+        if prev is None:
+            os.environ.pop("MEETING_RECORDER_CAPTURE", None)
+        else:
+            os.environ["MEETING_RECORDER_CAPTURE"] = prev
+
+
+def test_cursor_switch_on_x11_starts_a_new_segment():
+    def run(r, cmds):
+        r.start(Path("/tmp/cur.mkv"))
+        assert r.can_switch_cursor and r.show_cursor is True
+        assert r.set_show_cursor(False) is True
+        assert len(r._parts) == 2
+        assert [c.show_cursor for c in cmds] == [True, False]
+        # The real flag ffmpeg gets for the new segment:
+        assert "-draw_mouse 0" in " ".join(build_ffmpeg_cmd(cmds[1], OUT, DEV))
+        assert r.set_show_cursor(False) is True and len(r._parts) == 2  # no-op
+        assert r.cfg.show_cursor is True        # never written to the config
+    _fake_capture(run, record_screen=True, show_cursor=True)
+
+
+def test_cursor_switch_while_paused_applies_on_resume():
+    def run(r, cmds):
+        r.start(Path("/tmp/cur.mkv"))
+        r.pause()
+        r.set_show_cursor(False)
+        assert len(r._parts) == 1               # nothing captured in pause
+        r.resume()
+        assert [c.show_cursor for c in cmds] == [True, False]
+    _fake_capture(run, record_screen=True, show_cursor=True)
+
+
+def test_cursor_switch_lasts_one_recording():
+    def run(r, cmds):
+        r.start(Path("/tmp/cur.mkv"))
+        r.set_show_cursor(True)
+        r._parts = []                           # nothing to finalize
+        r.stop()
+        r.start(Path("/tmp/cur2.mkv"))
+        assert r.show_cursor is False
+        assert cmds[-1].show_cursor is False
+    _fake_capture(run, record_screen=True, show_cursor=False)
+
+
+def test_cursor_switch_refused_on_wayland_and_audio_only():
+    def run(r, cmds):
+        r.start(Path("/tmp/cur.mkv"))
+        assert not r.can_switch_cursor
+        assert r.set_show_cursor(False) is False
+        assert len(r._parts) == 1 and r.show_cursor is True
+    _fake_capture(run, backend="portal", record_screen=True, show_cursor=True)
+    _fake_capture(run, record_screen=False, show_cursor=True)
+
+
+def test_capture_failed_when_ffmpeg_dies_but_not_in_pause():
+    def run(r, cmds):
+        assert r.capture_failed is False        # not recording at all
+        r.start(Path("/tmp/cur.mkv"))
+        assert r.capture_failed is False
+        r._proc.alive = False                   # ffmpeg crashed
+        assert r.capture_failed is True
+        r.pause()
+        assert r.capture_failed is False        # no capture on purpose
+        r.resume()
+        assert r.capture_failed is False        # fresh segment, alive again
+    _fake_capture(run, record_screen=True)

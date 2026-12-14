@@ -430,6 +430,9 @@ class Recorder:
         self._accum: float = 0.0        # active seconds from finished segments
         self._run_start: float = 0.0    # monotonic start of the live segment
         self._paused: bool = False
+        # Cursor in the video for *this* recording: starts from the config and
+        # can be switched from the tray; never written back to the config.
+        self._show_cursor: bool = cfg.show_cursor
         # Finalize runs in the background (loudnorm is ~45x realtime, so an hour
         # of meeting takes minutes) — the daemon must stay responsive.
         self._fin_proc: subprocess.Popen | None = None
@@ -446,6 +449,60 @@ class Recorder:
     def is_paused(self) -> bool:
         return self._paused
 
+    @property
+    def show_cursor(self) -> bool:
+        return self._show_cursor
+
+    @property
+    def can_switch_cursor(self) -> bool:
+        """Whether set_show_cursor() can take effect in this recording.
+
+        X11 only: ffmpeg's -draw_mouse is per segment, so a switch is a new
+        segment, like pause/resume. On Wayland the cursor mode is fixed when
+        the portal session opens, and an audio-only run has nothing to show.
+        """
+        return bool(self.cfg.record_screen and not self._wants_pipewire
+                    and self._has_video is not False)
+
+    def set_show_cursor(self, show: bool) -> bool:
+        """Show or hide the cursor in the video from now until the end of this
+        recording. While paused it applies from the resume.
+
+        Only the capture changes (-draw_mouse): the pointer on screen is never
+        touched. Returns False when it cannot apply (see can_switch_cursor).
+        """
+        show = bool(show)
+        if not self.can_switch_cursor:
+            LOG.info("Cursor switch ignored: fixed for this recording")
+            return False
+        if show == self._show_cursor:
+            return True
+        self._show_cursor = show
+        if self.is_recording and not self._paused:
+            # Close the segment and open another with the new -draw_mouse; the
+            # finalize pass concatenates them, so the cut is a few frames.
+            self._accum += time.monotonic() - self._run_start
+            self._stop_proc()
+            self._start_segment()
+        LOG.info("Cursor %s in the recording", "shown" if show else "hidden")
+        return True
+
+    @property
+    def capture_failed(self) -> bool:
+        """True when a live (not paused) segment's capture has died.
+
+        The elapsed time is a clock and keeps counting regardless, so the tray
+        asks this to stop showing "recording" for an ffmpeg that is gone
+        (IND-1246 E5).
+        """
+        if not self.is_recording or self._paused:
+            return False
+        proc = self._proc
+        if proc is None or proc.poll() is not None:
+            return True
+        pump = self._pump
+        return pump is not None and pump.poll() is not None
+
     def start(self, output_path: Path) -> None:
         if self.is_recording:
             LOG.warning("start() ignored: already recording")
@@ -456,6 +513,7 @@ class Recorder:
         self._accum = 0.0
         self._paused = False
         self._has_video = None   # decided by the first segment, see _start_segment
+        self._show_cursor = self.cfg.show_cursor  # a tray switch lasts one run
         LOG.info("Recording -> %s", output_path)
         self._start_segment()
 
@@ -559,6 +617,8 @@ class Recorder:
             f".{self._final_path.stem}.part{len(self._parts)}{self._final_path.suffix}")
         dev = resolve_devices(self.cfg, self._session)
         cfg = self.cfg
+        if cfg.show_cursor != self._show_cursor:
+            cfg = replace(cfg, show_cursor=self._show_cursor)
         if self._wants_pipewire and self._has_video is not False:
             self._start_pump(part, dev)
             if not dev.video_fifo:
