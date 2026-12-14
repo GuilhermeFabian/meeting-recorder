@@ -13,6 +13,7 @@ license = { text = "MIT" }
 dependencies = ["numpy"]
 
 [project.scripts]
+mr-postprocess = "mr_postprocess.pipeline:main"
 mr-transcribe = "mr_postprocess.transcribe:main"
 mr-extract = "mr_postprocess.extract:main"
 mr-view = "mr_postprocess.view:main"

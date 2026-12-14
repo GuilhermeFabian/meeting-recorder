@@ -5,6 +5,29 @@ Pós-processamento das gravações do MeetingRecorder, chamado pelo
 `mr-transcribe` usa só a biblioteca padrão; o `mr-extract` precisa do numpy
 (`sudo apt install python3-numpy`). `notify-send` é opcional.
 
+## `mr-postprocess`: tudo de uma vez (o comando do hook)
+
+```sh
+mr-postprocess ~/Videos/MeetingRecorder/Chrome_2026-12-08_11-02-36.mkv
+```
+
+Roda `mr-transcribe`, `mr-extract` e `mr-view --nao-abrir` (este só se a
+extração deixou o `frames/NOME/index.json`), cada um num processo próprio e
+com a mesma pasta `frames/`. Uma etapa que falha (sem chave do Deepgram, sem
+numpy) não impede as outras. Saída: o código da primeira etapa que falhou, ou
+`0` se tudo deu certo ou foi pulado; `2` é erro de uso.
+
+O deb do fork (`./packaging/build-deb.sh`) instala os quatro comandos em
+`/usr/bin`, o pacote `mr_postprocess` e o `python3-numpy` (`Depends`). Com ele,
+o hook é só:
+
+```json
+"post_record_command": ["mr-postprocess", "{path}"]
+```
+
+(ou com `systemd-run`, ver `docs/post-record-hook.md`). Sem instalar, o
+`postprocess/bin/mr-postprocess` faz o mesmo direto do checkout.
+
 ## `mr-transcribe`: transcrição com o Deepgram
 
 ```sh
@@ -80,9 +103,11 @@ As opções `--key-file`, `--frames-dir`, `--min-duration`, `--language`, `--mod
 
 ### Instalar e ligar ao app
 
-Sem instalar nada, pelo wrapper do checkout:
+Pelo deb do fork, os comandos já ficam em `/usr/bin` (seção
+`mr-postprocess` acima). Sem instalar nada, pelo wrapper do checkout:
 
 ```sh
+ln -s "$PWD/postprocess/bin/mr-postprocess" ~/.local/bin/mr-postprocess
 ln -s "$PWD/postprocess/bin/mr-transcribe" ~/.local/bin/mr-transcribe
 ln -s "$PWD/postprocess/bin/mr-view" ~/.local/bin/mr-view
 ```
@@ -252,3 +277,9 @@ com câmera, hover, diálogo, rolagem de 80 px, controle flutuante e troca de
 página; o modo `--prototipo` é comparado com uma cópia literal do protótipo.
 Os testes do `mr-view` usam uma gravação sintética (as reais são reuniões com
 clientes e não entram no repositório).
+O `test_pipeline.py` roda o `postprocess/bin/mr-postprocess` de ponta a ponta
+num vídeo sintético de 8 s. Depois de instalar o deb,
+`python3 packaging/smoke-postprocess.py` (fora do checkout, por exemplo em
+`/tmp`) dispara o hook `["mr-postprocess", "{path}"]` pelo
+`meeting_recorder.hooks` e confere as imagens e o visualizador; o CI faz isso
+no job do pacote.

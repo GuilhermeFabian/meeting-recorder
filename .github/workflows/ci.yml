@@ -65,6 +65,16 @@ jobs:
           # Config must resolve from the installed location, not the source tree.
           cd /tmp && meeting-recorder config
 
+      # The documented hook, ["mr-postprocess", "{path}"], against the installed
+      # package: images and viewer from a synthetic recording, no Deepgram key.
+      - name: Verify the installed post-processing hook
+        run: |
+          VERSION="$(dpkg-query -W -f='${Version}' meeting-recorder)"
+          echo "installed $VERSION"
+          # Fork builds must install over the first fork deb without a downgrade.
+          dpkg --compare-versions "$VERSION" gt 0.3.6+ind.2301969
+          cd /tmp && python3 "$GITHUB_WORKSPACE/packaging/smoke-postprocess.py"
+
       - name: Lint the package
         run: |
           sudo apt-get install -y lintian

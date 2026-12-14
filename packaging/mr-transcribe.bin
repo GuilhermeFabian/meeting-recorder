@@ -1,0 +1,7 @@
+#!/usr/bin/python3
+"""Console entry point installed as /usr/bin/mr-transcribe."""
+import sys
+
+from mr_postprocess.transcribe import main
+
+sys.exit(main())

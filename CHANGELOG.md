@@ -12,6 +12,13 @@ All notable changes to this project are documented here. Format follows
   on from the main loop, so it cannot delay or break a recording; a command
   that fails to start or exits non-zero is only logged. Discarded and failed
   recordings do not fire it.
+- **`mr-postprocess` in the package** (fork): `packaging/build-deb.sh` now ships
+  the `mr_postprocess` module and the `mr-postprocess`, `mr-transcribe`,
+  `mr-extract` and `mr-view` commands, and depends on `python3-numpy`, so
+  `"post_record_command": ["mr-postprocess", "{path}"]` works on a plain
+  install. `mr-postprocess` runs transcription, event images and the viewer for
+  one recording; a failing step does not stop the others. Builds outside a
+  release tag are versioned `<version>+ind.<commit date>.<sha7>`.
 
 ## [0.3.6] — 2026-12-08
 
